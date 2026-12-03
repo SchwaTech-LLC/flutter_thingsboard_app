@@ -27,25 +27,29 @@ Fresh installations default to MonoHub Production (`https://monohub.schwatech.co
 
 The existing Android application ID is retained for in-place updates with the same signing key. Username/password login needs no mobile OAuth secret. Use the credentials and mobile OAuth configuration for the selected server.
 
-### Android APK updates
+### Android tester updates
 
-The login screen and **More** show **Update to [version]** when MonoHub Dev
-advertises a newer Android release with an APK link. The app reads Mobile
-Center on MonoHub Dev regardless of the selected login server. It opens the APK
-in the Android browser, and the user confirms installation.
+Use [Firebase App Distribution](https://console.firebase.google.com/project/monohub-d0a6c/appdistribution)
+for the registered Android app `com.schwatech.monohub.dev`. Enable the
+[Firebase App Testers API](https://console.cloud.google.com/apis/library/firebaseapptesters.googleapis.com?project=monohub-d0a6c)
+for that project and distribute signed APKs to invited testers.
 
-1. Increase both the version name and build number in `pubspec.yaml`. Build and
-   sign the APK with the same application ID and key as the installed copy.
-2. Serve the APK over HTTPS under `https://monohub-dev.schwatech.com/downloads/`
-   and verify it downloads from a phone. Use a versioned filename.
-3. In **Mobile Center → Applications → com.schwatech.monohub.dev** on MonoHub Dev,
-   set **Latest version** to the new version name, such as `1.8.3`. Add a clickable
-   link to the APK in that version's release notes. Mobile Center's **Google Play
-   link** field is reserved for Play Store URLs. Leave **Min version** unchanged
-   for an optional update.
-4. Open a previous build that includes this feature, tap **Update to [version]**,
-   and confirm that Android replaces the installed app. Build 15 is the first
-   build that checks for optional APK updates.
+```powershell
+flutter build apk --release --no-tree-shake-icons --dart-define-from-file=config/thingsboard.local.json --dart-define=firebaseTesterBuild=true
+```
+
+Upload `build/app/outputs/flutter-apk/app-release.apk` to App Distribution.
+Testers accept the invitation, install the first tester build, then tap
+**Check for updates** on Login or **More** to enable updates with their invited
+Google account. Signed-in testers also get a check when the app opens.
+Firebase downloads the APK and Android asks the tester to confirm installation.
+Each new release needs a higher build number and the same application ID and
+signing certificate as the installed app. For a live test, distribute two
+successive builds to the same tester and update from the first to the second.
+
+Use the tester build flag for APKs distributed through Firebase. Standard
+builds leave out the full self-update SDK. The selected ThingsBoard server
+does not control these tester updates.
 
 This repository is pinned to Flutter 3.29.0 and Dart 3.7 or newer. On Windows, install Flutter 3.29.0, Java 17, and the Android SDK with platform 35 and build-tools 35.0.0. Then verify the toolchain with:
 

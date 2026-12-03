@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
@@ -7,7 +8,6 @@ import 'package:thingsboard_app/core/auth/login/provider/oauth_provider.dart';
 import 'package:thingsboard_app/core/auth/login/widgets/login_widget.dart';
 import 'package:thingsboard_app/generated/l10n.dart';
 import 'package:thingsboard_app/locator.dart';
-import 'package:thingsboard_app/modules/version/android_apk_update.dart';
 import 'package:thingsboard_app/utils/services/endpoint/i_endpoint_service.dart';
 import 'package:thingsboard_client/thingsboard_client.dart';
 
@@ -19,6 +19,16 @@ void main() {
     (tester) async {
       tester.view.physicalSize = const Size(360, 640);
       tester.view.devicePixelRatio = 1;
+      const testerBuild = bool.fromEnvironment('firebaseTesterBuild');
+      const updates = MethodChannel('monohub_app_updates');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var updateChecks = 0;
+      messenger.setMockMethodCallHandler(updates, (call) async {
+        expect(call.method, 'checkForUpdates');
+        updateChecks++;
+        return 'upToDate';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(updates, null));
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final endpoints = Endpoints();
@@ -35,14 +45,6 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            androidApkUpdateProvider.overrideWith(
-              (ref) => AndroidApkUpdate(
-                '1.8.3',
-                Uri.parse(
-                  'https://monohub-dev.schwatech.com/downloads/monohub-1.8.3.apk',
-                ),
-              ),
-            ),
             oauthProvider.overrideWith(
               (ref) => const LoginMobileInfo(
                 oAuth2Clients: [],
@@ -59,7 +61,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('Update to 1.8.3'), findsOneWidget);
       expect(find.byType(DropdownButtonFormField<String>), findsNothing);
       expect(find.text('MonoHub — Production'), findsNothing);
       expect(find.text('MonoHub — Development'), findsNothing);
@@ -72,6 +73,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SimpleDialog), findsNothing);
       expect(tester.takeException(), isNull);
+      final updateButton = find.text('Check for updates');
+      if (testerBuild) {
+        await tester.ensureVisible(updateButton);
+        await tester.tap(updateButton);
+        await tester.pumpAndSettle();
+        expect(updateChecks, 1);
+        expect(find.text('No update is available for this tester.'), findsOne);
+      } else {
+        expect(updateButton, findsNothing);
+        expect(updateChecks, 0);
+      }
     },
   );
 }

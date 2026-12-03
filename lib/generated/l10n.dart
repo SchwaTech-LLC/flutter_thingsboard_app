@@ -1833,11 +1833,31 @@ class S {
     );
   }
 
-  /// `Could not open the APK download. Try again.`
-  String get apkDownloadFailed {
+  /// `Check for updates`
+  String get checkForAppUpdates {
     return Intl.message(
-      'Could not open the APK download. Try again.',
-      name: 'apkDownloadFailed',
+      'Check for updates',
+      name: 'checkForAppUpdates',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No update is available for this tester.`
+  String get noAppUpdate {
+    return Intl.message(
+      'No update is available for this tester.',
+      name: 'noAppUpdate',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Could not check for or install an update. Try again.`
+  String get appUpdateFailed {
+    return Intl.message(
+      'Could not check for or install an update. Try again.',
+      name: 'appUpdateFailed',
       desc: '',
       args: [],
     );

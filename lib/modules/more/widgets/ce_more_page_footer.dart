@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:thingsboard_app/constants/enviroment_variables.dart';
 import 'package:thingsboard_app/locator.dart';
-import 'package:thingsboard_app/modules/version/view/widgets/android_apk_update_button.dart';
+import 'package:thingsboard_app/modules/version/view/widgets/firebase_update_button.dart';
 import 'package:thingsboard_app/utils/services/device_info/i_device_info_service.dart';
 
 class MorePageFooter extends StatelessWidget {
@@ -11,7 +11,7 @@ class MorePageFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       mainAxisSize: MainAxisSize.min,
-      children: [const AndroidApkUpdateButton(), appVersionInfo()],
+      children: [const FirebaseUpdateButton(), appVersionInfo()],
     );
   }
 
