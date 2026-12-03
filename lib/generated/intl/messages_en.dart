@@ -255,6 +255,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "apiKey": MessageLookupByLibrary.simpleMessage("Api key"),
     "apiUsageState": MessageLookupByLibrary.simpleMessage("API Usage State"),
     "appTitle": MessageLookupByLibrary.simpleMessage("ThingsBoard"),
+    "appUpdateFailed": MessageLookupByLibrary.simpleMessage(
+      "Could not check for or install an update. Try again.",
+    ),
     "applyChanges": MessageLookupByLibrary.simpleMessage("Apply changes"),
     "areYouSure": MessageLookupByLibrary.simpleMessage("Are you sure?"),
     "areYouSureYouWantToDeactivate": m3,
@@ -395,6 +398,9 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "cantLaunchUrlLink": m5,
     "changePassword": MessageLookupByLibrary.simpleMessage("Change Password"),
+    "checkForAppUpdates": MessageLookupByLibrary.simpleMessage(
+      "Check for updates",
+    ),
     "chooseRegion": MessageLookupByLibrary.simpleMessage("Choose region"),
     "city": MessageLookupByLibrary.simpleMessage("City"),
     "claimingDevice": MessageLookupByLibrary.simpleMessage("Claiming device"),
@@ -636,6 +642,9 @@ class MessageLookup extends MessageLookupByLibrary {
       "No 2FA providers found",
     ),
     "noAlarmsFound": MessageLookupByLibrary.simpleMessage("No alarms found"),
+    "noAppUpdate": MessageLookupByLibrary.simpleMessage(
+      "No update is available for this tester.",
+    ),
     "noAssetsFound": MessageLookupByLibrary.simpleMessage("No assets found"),
     "noAuditLogsFound": MessageLookupByLibrary.simpleMessage(
       "No audit logs found",

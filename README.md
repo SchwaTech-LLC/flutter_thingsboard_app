@@ -23,7 +23,33 @@ The Android/iOS [BLE Terminal](docs/ble-terminal.md) is available from **More**
 after completing login. It includes a full-height transcript and persistent
 command buttons. See its implementation notes and device validation checklist.
 
-Fresh installations default to production. The top-right connection settings icon on the login screen opens a dialog offering MonoHub Production (`https://monohub.schwatech.com`) and Development (`https://monohub-dev.schwatech.com`). The selection is remembered; log out to change servers. Switching clears the session and login form before changing the API endpoint. Both domains are registered for QR app links; each server must publish the matching Android signing fingerprint (and Apple association for iOS). The existing application ID is retained so this build can update the installed development app. Register that same ID in both ThingsBoard Mobile Centers. Username/password login needs no OAuth secret; the existing development OAuth secret must not be reused for production OAuth.
+Fresh installations default to MonoHub Production (`https://monohub.schwatech.com`). Use the connection settings icon on the login screen to select MonoHub Development (`https://monohub-dev.schwatech.com`) or ThingsBoard Oracle (`https://thingsboard-oracle.schwatech.com`). Log out to change servers. The app clears the session and login form when switching and remembers the selected server. Production and Development have QR app-link configuration. Oracle supports selection from the login screen and would need server-side association files for verified QR app links.
+
+The existing Android application ID is retained for in-place updates with the same signing key. Username/password login needs no mobile OAuth secret. Use the credentials and mobile OAuth configuration for the selected server.
+
+### Android tester updates
+
+Use [Firebase App Distribution](https://console.firebase.google.com/project/monohub-d0a6c/appdistribution)
+for the registered Android app `com.schwatech.monohub.dev`. Enable the
+[Firebase App Testers API](https://console.cloud.google.com/apis/library/firebaseapptesters.googleapis.com?project=monohub-d0a6c)
+for that project and distribute signed APKs to invited testers.
+
+```powershell
+flutter build apk --release --no-tree-shake-icons --dart-define-from-file=config/thingsboard.local.json --dart-define=firebaseTesterBuild=true
+```
+
+Upload `build/app/outputs/flutter-apk/app-release.apk` to App Distribution.
+Testers accept the invitation, install the first tester build, then tap
+**Check for updates** on Login or **More** to enable updates with their invited
+Google account. Signed-in testers also get a check when the app opens.
+Firebase downloads the APK and Android asks the tester to confirm installation.
+Each new release needs a higher build number and the same application ID and
+signing certificate as the installed app. For a live test, distribute two
+successive builds to the same tester and update from the first to the second.
+
+Use the tester build flag for APKs distributed through Firebase. Standard
+builds leave out the full self-update SDK. The selected ThingsBoard server
+does not control these tester updates.
 
 This repository is pinned to Flutter 3.29.0 and Dart 3.7 or newer. On Windows, install Flutter 3.29.0, Java 17, and the Android SDK with platform 35 and build-tools 35.0.0. Then verify the toolchain with:
 

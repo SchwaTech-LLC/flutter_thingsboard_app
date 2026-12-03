@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
@@ -14,10 +15,20 @@ class Endpoints extends Mock implements IEndpointService {}
 
 void main() {
   testWidgets(
-    'both instances are available on a small login screen without overflow',
+    'all three servers are available on a small login screen without overflow',
     (tester) async {
       tester.view.physicalSize = const Size(360, 640);
       tester.view.devicePixelRatio = 1;
+      const testerBuild = bool.fromEnvironment('firebaseTesterBuild');
+      const updates = MethodChannel('monohub_app_updates');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var updateChecks = 0;
+      messenger.setMockMethodCallHandler(updates, (call) async {
+        expect(call.method, 'checkForUpdates');
+        updateChecks++;
+        return 'upToDate';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(updates, null));
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final endpoints = Endpoints();
@@ -57,10 +68,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('MonoHub — Production'), findsWidgets);
       expect(find.text('MonoHub — Development'), findsWidgets);
+      expect(find.text('ThingsBoard — Oracle'), findsOneWidget);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       expect(find.byType(SimpleDialog), findsNothing);
       expect(tester.takeException(), isNull);
+      final updateButton = find.text('Check for updates');
+      if (testerBuild) {
+        await tester.ensureVisible(updateButton);
+        await tester.tap(updateButton);
+        await tester.pumpAndSettle();
+        expect(updateChecks, 1);
+        expect(find.text('No update is available for this tester.'), findsOne);
+      } else {
+        expect(updateButton, findsNothing);
+        expect(updateChecks, 0);
+      }
     },
   );
 }
