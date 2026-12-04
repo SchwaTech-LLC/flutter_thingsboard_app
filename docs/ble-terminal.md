@@ -12,6 +12,11 @@ output while keeping the connection and command history. Copy, export, pairing
 help, and saved-button management are in the app bar menu. Output uses larger,
 high-contrast monospace text and remains scrollable with the keyboard open.
 
+Open **Firmware commands** next to the command field to insert an editable
+command. Tap **Send** to run it. The picker shows AMRmini or GeneratorMonitor
+commands first when the Bluetooth name identifies that project, followed by
+common commands. Use `help` to see what the connected firmware supports.
+
 ANSI SGR colors from device logs are displayed, including standard/bright colors,
 256-color and semicolon-form RGB foreground/background colors, bold, and reset
 codes. Escape sequences can span BLE notifications. Other CSI/OSC controls are
@@ -80,8 +85,10 @@ The expected firmware exposes RX Write and TX Read/Notify; missing capabilities
 produce a recoverable error. Automatic terminal unlock does not replace or bypass
 the native OS pairing dialog.
 
-Security has a 28-second overall deadline after connection, with up to four
-sequential attempts for completed GATT failures. A pending operation timeout
+Security has a 28-second overall deadline after connection. On Android, the
+terminal keeps the link open if service discovery is waiting for a bond that
+the peripheral started. The authenticated GATT check allows up to four
+sequential attempts for completed failures. A pending operation timeout
 disconnects instead of starting overlapping retries. Unlock has a 10-second
 confirmation deadline. Subscription can be retried once after authenticated
 access is established. Uncertain write delivery disconnects and cancels remaining
@@ -146,11 +153,13 @@ New localization strings use
 the existing English ARB and generated `S` accessors; other locales fall back to
 English until translations are supplied.
 
-All 36 Flutter tests pass, including regressions for app switching, restored
-RX/TX, bounded retries, manual disconnect, and clearing the log during an active
-session. Focused Dart analysis of the BLE module and its regression tests
-reports no issues. Physical validation of reconnect and Clear Log remains
-pending on Android and iOS.
+The Flutter suite covers app switching, restored RX/TX, bounded retries,
+peripheral-initiated pairing, manual disconnect, and clearing the active log.
+On a Redmi Note 9 Pro (Android 11) with a GeneratorMonitor, first-time pairing
+completed and the terminal stayed unlocked after switching to Android Settings
+for 5 and 30 seconds. Selecting `sensors` and `fuel` filled the command field,
+and the device returned a response after each explicit Send. Physical tests
+for forced background link loss, Clear Log, AMRmini, and iOS remain pending.
 
 ## Physical Android/iOS validation required
 

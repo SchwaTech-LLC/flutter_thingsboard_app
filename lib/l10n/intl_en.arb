@@ -24,6 +24,8 @@
   "bleAwaitUnlock": "Waiting for unlock confirmation…",
   "bleSend": "Send command",
   "bleCommand": "ASCII command",
+  "bleCommandPicker": "Firmware commands",
+  "bleCommonCommands": "Common commands",
   "bleHistory": "Command history",
   "bleDisconnected": "Disconnected",
   "bleScanning": "Scanning…",

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -24,6 +25,10 @@ enum TerminalFailure {
 class TerminalException implements Exception {
   const TerminalException(this.failure);
   final TerminalFailure failure;
+}
+
+class TerminalBondingInProgress implements Exception {
+  const TerminalBondingInProgress();
 }
 
 class TerminalDevice {
@@ -138,9 +143,21 @@ class ReactiveBleTerminalTransport implements BleTerminalTransport {
   @override
   Future<void> discover(String id) async {
     final generation = _connectionGeneration;
-    await _ble.discoverAllServices(id);
-    if (generation != _connectionGeneration) throw StateError('Session ended');
-    final services = await _ble.getDiscoveredServices(id);
+    final List<Service> services;
+    try {
+      await _ble.discoverAllServices(id);
+      if (generation != _connectionGeneration) {
+        throw StateError('Session ended');
+      }
+      services = await _ble.getDiscoveredServices(id);
+    } on PlatformException catch (error) {
+      if (defaultTargetPlatform == TargetPlatform.android &&
+          error.code == 'service_discovery_failure' &&
+          error.message?.contains('Bonding is in progress') == true) {
+        throw const TerminalBondingInProgress();
+      }
+      rethrow;
+    }
     if (generation != _connectionGeneration) throw StateError('Session ended');
     final uart = services.firstWhereOrNull((s) => s.id == service);
     final input = uart?.characteristics.firstWhereOrNull((c) => c.id == rx);
