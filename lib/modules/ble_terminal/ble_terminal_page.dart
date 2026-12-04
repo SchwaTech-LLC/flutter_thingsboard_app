@@ -12,6 +12,7 @@ import 'package:thingsboard_app/locator.dart';
 import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_session.dart';
 import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_transport.dart';
 import 'package:thingsboard_app/modules/ble_terminal/saved_terminal_commands.dart';
+import 'package:thingsboard_app/modules/ble_terminal/terminal_command_presets.dart';
 import 'package:thingsboard_app/modules/ble_terminal/terminal_writer.dart';
 import 'package:thingsboard_app/thingsboard_client.dart';
 
@@ -201,6 +202,66 @@ class _TerminalViewState extends State<_TerminalView>
       /* Preserve invalid pasted input for correction. */
     }
     unawaited(_session.sendCommand(command));
+  }
+
+  Widget _firmwareCommandMenu(BuildContext context, BleTerminalState state) {
+    final s = S.of(context);
+    return PopupMenuButton<TerminalCommandPreset>(
+      tooltip: s.bleCommandPicker,
+      icon: const Icon(Icons.terminal),
+      enabled: !state.busy,
+      onSelected: (preset) {
+        final current = _session.state;
+        if (current.phase != TerminalPhase.unlocked ||
+            current.device != state.device) {
+          return;
+        }
+        _command.value = TextEditingValue(
+          text: preset.input,
+          selection: TextSelection.collapsed(offset: preset.input.length),
+        );
+      },
+      itemBuilder: (_) {
+        final project = projectTerminalCommands(state.device?.name);
+        final projectInputs = project?.commands.map((preset) => preset.input);
+        final groups = [
+          if (project != null) project,
+          (
+            name: s.bleCommonCommands,
+            commands: [
+              for (final preset in commonTerminalCommands)
+                if (projectInputs?.contains(preset.input) != true) preset,
+            ],
+          ),
+        ];
+        return [
+          for (final group in groups) ...[
+            PopupMenuItem(enabled: false, child: Text(group.name)),
+            for (final preset in group.commands)
+              PopupMenuItem(
+                value: preset,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      preset.input.trimRight(),
+                      style: const TextStyle(fontFamily: 'monospace'),
+                    ),
+                    Text(
+                      preset.description,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ];
+      },
+    );
   }
 
   Future<void> _export(String transcript) async {
@@ -596,6 +657,7 @@ class _TerminalViewState extends State<_TerminalView>
                                   },
                                 ),
                               ),
+                              _firmwareCommandMenu(context, state),
                               PopupMenuButton<String>(
                                 tooltip: s.bleHistory,
                                 enabled:
