@@ -279,6 +279,26 @@ class S {
     );
   }
 
+  /// `Firmware commands`
+  String get bleCommandPicker {
+    return Intl.message(
+      'Firmware commands',
+      name: 'bleCommandPicker',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Common commands`
+  String get bleCommonCommands {
+    return Intl.message(
+      'Common commands',
+      name: 'bleCommonCommands',
+      desc: '',
+      args: [],
+    );
+  }
+
   /// `Command history`
   String get bleHistory {
     return Intl.message(

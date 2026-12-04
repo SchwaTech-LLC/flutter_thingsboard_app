@@ -50,6 +50,7 @@ class FakeTransport implements BleTerminalTransport {
   Completer<void>? readyGate;
   Completer<void>? securityGate;
   Completer<void>? writeGate;
+  bool bonding = false;
   bool subscribedBeforeSecurity = false;
   bool securityFails = false;
 
@@ -76,7 +77,11 @@ class FakeTransport implements BleTerminalTransport {
   }
 
   @override
-  Future<void> discover(String id) async => discoveryIds.add(id);
+  Future<void> discover(String id) async {
+    discoveryIds.add(id);
+    if (bonding) throw const TerminalBondingInProgress();
+  }
+
   @override
   Stream<List<int>> notifications() {
     notificationSubscriptions++;
@@ -184,6 +189,35 @@ void main() {
   );
 
   test(
+    'peripheral-initiated bonding keeps the link open until discovery works',
+    () async {
+      final transport = FakeTransport()..bonding = true;
+      final session = BleTerminalSession(
+        transport,
+        terminalPasskey: testTerminalPasskey,
+      );
+      addTearDown(() async {
+        await session.close();
+        await transport.dispose();
+      });
+      await session.connect(device);
+      transport.connections.add(true);
+      await flush();
+      expect(session.state.phase, TerminalPhase.securing);
+      expect(transport.connections.hasListener, isTrue);
+      expect(transport.notificationSubscriptions, 0);
+      expect(transport.writes, isEmpty);
+
+      transport.bonding = false;
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(transport.connectionIds, [device.id]);
+      expect(transport.notificationSubscriptions, 1);
+      expect(session.state.phase, TerminalPhase.locked);
+      await unlockSession(session, transport);
+    },
+  );
+
+  test(
     'pairing and unlock waits are bounded, with no secret or command resend',
     () async {
       final transport = FakeTransport()..securityGate = Completer<void>();
@@ -278,6 +312,63 @@ void main() {
       await transport.dispose();
     },
   );
+
+  testWidgets('firmware commands follow the device and require Send', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    addTearDown(tester.view.reset);
+    final picker = find.byTooltip('Firmware commands');
+
+    Future<FakeTransport> openPickerFor(String name) async {
+      final transport = FakeTransport();
+      await tester.pumpWidget(terminalApp(transport));
+      await tester.pumpAndSettle();
+      expect(picker, findsNothing);
+      final session =
+          tester.element(find.byType(Scaffold)).read<BleTerminalSession>();
+      await session.connect(TerminalDevice(id: name, name: name, rssi: -45));
+      transport.connections.add(true);
+      await tester.pumpAndSettle();
+      transport.notify('BLE terminal unlocked\napp> ');
+      await tester.pumpAndSettle();
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      return transport;
+    }
+
+    Future<void> closeTerminal(FakeTransport transport) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      await transport.dispose();
+    }
+
+    final amrMini = await openPickerFor('AMRmini-140-CBCB04-BLE');
+    expect(find.text('discoverMeter'), findsOneWidget);
+    expect(find.text('sensors'), findsNothing);
+    expect(find.text('meterRead'), findsNothing);
+    final writesBeforeSelection = amrMini.writes.length;
+    await tester.tap(find.text('discoverMeter'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'discoverMeter',
+    );
+    expect(amrMini.writes, hasLength(writesBeforeSelection));
+    await tester.tap(find.byTooltip('Send command'));
+    await tester.pumpAndSettle();
+    expect(ascii.decode(amrMini.writes.last), 'discoverMeter\n');
+    await closeTerminal(amrMini);
+
+    final generator = await openPickerFor('GeneratorMonitor-fcb4679224f0');
+    expect(find.text('sensors'), findsOneWidget);
+    expect(find.text('discoverMeter'), findsNothing);
+    expect(find.text('Common commands'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await closeTerminal(generator);
+  });
 
   testWidgets('app switching keeps the existing BLE link subscribed', (
     tester,

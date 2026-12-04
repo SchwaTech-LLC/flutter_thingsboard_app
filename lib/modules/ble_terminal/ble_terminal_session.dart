@@ -319,6 +319,19 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
     });
   }
 
+  Future<void> _discoverAfterBonding(int epoch, String id) async {
+    while (_current(epoch)) {
+      try {
+        await transport.discover(id);
+        return;
+      } on TerminalBondingInProgress {
+        // Android refuses discovery during a peripheral-initiated bond.
+        // Leave GATT connected so the native pairing dialog can complete.
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+  }
+
   Future<void> _prepare(int epoch, String id) async {
     _deadline?.cancel();
     emit(state.copyWith(phase: TerminalPhase.securing));
@@ -328,7 +341,10 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
       }
     });
     try {
-      await transport.discover(id).timeout(const Duration(seconds: 25));
+      await _discoverAfterBonding(
+        epoch,
+        id,
+      ).timeout(const Duration(seconds: 25));
       if (!_current(epoch)) return;
       _subscribe(epoch);
       // Do not wait for banners: an authenticated GATT write establishes security
