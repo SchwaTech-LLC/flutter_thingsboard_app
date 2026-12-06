@@ -40,6 +40,7 @@ def customLabel = getDartDefineValue('androidApplicationName') ?: 'Thingsboard a
 def appLinksUrlHost = getDartDefineValue('appLinksUrlHost') ?: 'demo.thingsboard.io'
 def webPathPrefix = getDartDefineValue('webPathPrefix') ?: '/api/noauth/qr'
 def appLinksUrlScheme = getDartDefineValue('appLinksUrlScheme') ?: 'https'
+def firebaseTesterBuild = getDartDefineValue('firebaseTesterBuild') == 'true'
 android {
 namespace "org.thingsboard.app"
     ndkVersion "29.0.13113456 rc1"
@@ -59,7 +60,8 @@ namespace "org.thingsboard.app"
     appLabel: customLabel,
     appLinksUrlHost: appLinksUrlHost,
     webPathPrefix: webPathPrefix,
-    appLinksUrlScheme: appLinksUrlScheme
+    appLinksUrlScheme: appLinksUrlScheme,
+    firebaseInstallerEnabled: firebaseTesterBuild
 ]
     }
 compileOptions {
@@ -83,6 +85,10 @@ compileOptions {
 
     dependencies {
         implementation 'androidx.browser:browser:1.0.0'
+        implementation 'com.google.firebase:firebase-appdistribution-api:16.0.0-beta21'
+        if (firebaseTesterBuild) {
+            implementation 'com.google.firebase:firebase-appdistribution:16.0.0-beta21'
+        }
         coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
         implementation 'androidx.window:window:1.0.0'
         implementation 'androidx.window:window-java:1.0.0'
