@@ -115,6 +115,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Firebase's APK installer is an AppCompatActivity. -->
+        <activity
+            android:name="com.google.firebase.appdistribution.impl.InstallActivity"
+            android:enabled="${firebaseInstallerEnabled}"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
+
         <activity
             android:name=".TbWebCallbackActivity"
             android:exported="true">

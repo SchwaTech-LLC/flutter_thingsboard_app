@@ -60,7 +60,8 @@ namespace "org.thingsboard.app"
     appLabel: customLabel,
     appLinksUrlHost: appLinksUrlHost,
     webPathPrefix: webPathPrefix,
-    appLinksUrlScheme: appLinksUrlScheme
+    appLinksUrlScheme: appLinksUrlScheme,
+    firebaseInstallerEnabled: firebaseTesterBuild
 ]
     }
 compileOptions {
