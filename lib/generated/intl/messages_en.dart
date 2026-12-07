@@ -300,11 +300,17 @@ class MessageLookup extends MessageLookupByLibrary {
     "bleCommandGuidance": MessageLookupByLibrary.simpleMessage(
       "Use help to discover commands for this firmware. Send one ASCII command at a time (up to 240 characters). Bulk pasting is disabled.",
     ),
+    "bleCommandPicker": MessageLookupByLibrary.simpleMessage(
+      "Firmware commands",
+    ),
     "bleCommandsLoadFailed": MessageLookupByLibrary.simpleMessage(
       "Could not load saved buttons. Tap to retry.",
     ),
     "bleCommandsSaveFailed": MessageLookupByLibrary.simpleMessage(
       "Could not save buttons. Try again.",
+    ),
+    "bleCommonCommands": MessageLookupByLibrary.simpleMessage(
+      "Common commands",
     ),
     "bleConnecting": MessageLookupByLibrary.simpleMessage("Connecting…"),
     "bleConnectionError": MessageLookupByLibrary.simpleMessage(
