@@ -12,6 +12,7 @@ import 'package:thingsboard_app/core/auth/login/widgets/full_screen_loader.dart'
 import 'package:thingsboard_app/core/auth/login/widgets/text_field.dart';
 import 'package:thingsboard_app/generated/l10n.dart';
 import 'package:thingsboard_app/locator.dart';
+import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_dock.dart';
 import 'package:thingsboard_app/modules/dashboard/domain/pagination/dashboards_pagination_repository.dart';
 import 'package:thingsboard_app/modules/profile/model/unit_systems.dart';
 import 'package:thingsboard_app/modules/profile/widget/profile_preview_widget.dart';
@@ -103,7 +104,7 @@ class ProfileEditPage extends HookConsumerWidget {
     return PopScope(
       canPop: canPop.value,
       onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
+        if (didPop || BleTerminalDock.isOpen(context)) return;
         final cancel = await onCancelEditing(context);
         if (cancel && context.mounted) {
           await _setLanguageAndNavigate(context, initialLocale, context.pop);

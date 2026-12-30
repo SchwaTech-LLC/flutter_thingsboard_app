@@ -1,5 +1,5 @@
-import 'package:go_router/go_router.dart';
 import 'package:thingsboard_app/config/routes/v2/router_2.dart';
+import 'package:thingsboard_app/config/routes/v2/routes_config/app_route.dart';
 import 'package:thingsboard_app/modules/device/device_details_page.dart';
 import 'package:thingsboard_app/modules/device/devices_list_page.dart';
 import 'package:thingsboard_app/modules/device/devices_main_page.dart';
@@ -14,13 +14,13 @@ class DeviceRoutes {
 
 // Device management routes
 final deviceRoutes = [
-  GoRoute(
+  AppRoute(
     path: DeviceRoutes.devices,
     builder: (context, state) {
       return const DevicesMainPage();
     },
     routes: [
-      GoRoute(
+      AppRoute(
         path: DeviceRoutes.deviceList,
         parentNavigatorKey: globalNavigatorKey,
         builder: (context, state) {
@@ -38,7 +38,7 @@ final deviceRoutes = [
       ),
     ],
   ),
-  GoRoute(
+  AppRoute(
     path: DeviceRoutes.deviceList,
 
     builder: (context, state) {
@@ -54,14 +54,14 @@ final deviceRoutes = [
       );
     },
   ),
-  GoRoute(
+  AppRoute(
     path: DeviceRoutes.devicesPage,
     builder: (context, state) {
       return const DevicesPage();
     },
   ),
 
-  GoRoute(
+  AppRoute(
     path: '${DeviceRoutes.device}/:id',
     builder: (context, state) {
       final id = state.pathParameters['id']!;

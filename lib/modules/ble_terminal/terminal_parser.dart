@@ -137,6 +137,16 @@ class TerminalParser {
         }
         continue;
       }
+      // Do not shift the entire retained log for every character while a
+      // dashboard is receiving output. Trim before cursor edits and at the end
+      // of each notification. Bound temporary storage for larger inputs too.
+      if (_display.length > limit &&
+          (rune == 13 ||
+              rune == 8 ||
+              rune == 127 ||
+              _display.length - limit >= 256)) {
+        _trimDisplay();
+      }
       if (rune == 13) {
         _cursor = _lineStart;
       } else if (rune == 10) {
@@ -161,14 +171,17 @@ class TerminalParser {
         );
         _cursor += character.length;
       }
-      if (_display.length > limit) {
-        final removed = _display.length - limit;
-        _display = _display.substring(removed);
-        _styles.removeRange(0, removed);
-        _cursor = (_cursor - removed).clamp(0, _display.length);
-        _lineStart = (_lineStart - removed).clamp(0, _display.length);
-      }
     }
+    _trimDisplay();
+  }
+
+  void _trimDisplay() {
+    final removed = _display.length - limit;
+    if (removed <= 0) return;
+    _display = _display.substring(removed);
+    _styles.removeRange(0, removed);
+    _cursor = (_cursor - removed).clamp(0, _display.length);
+    _lineStart = (_lineStart - removed).clamp(0, _display.length);
   }
 
   bool _consumeEscape(int rune) {

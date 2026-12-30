@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:thingsboard_app/config/themes/app_colors.dart';
 import 'package:thingsboard_app/generated/l10n.dart';
 import 'package:thingsboard_app/locator.dart';
+import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_dock.dart';
 import 'package:thingsboard_app/modules/notification/controllers/notification_query_ctrl.dart';
 import 'package:thingsboard_app/modules/notification/di/notifcations_di.dart';
 import 'package:thingsboard_app/modules/notification/repository/notification_pagination_repository.dart';
@@ -46,7 +47,7 @@ class _NotificationPageState extends State<NotificationPage> {
     return PopScope(
       canPop: !isSelectionMode,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && isSelectionMode) {
+        if (!didPop && isSelectionMode && !BleTerminalDock.isOpen(context)) {
           _exitSelectionMode();
         }
       },

@@ -9,6 +9,7 @@ import 'package:thingsboard_app/config/routes/v2/route_handlers/route_handlers.d
 import 'package:thingsboard_app/core/auth/login/provider/login_provider.dart';
 import 'package:thingsboard_app/generated/l10n.dart';
 import 'package:thingsboard_app/locator.dart';
+import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_provider.dart';
 import 'package:thingsboard_app/utils/services/overlay_service/i_overlay_service.dart';
 
 class RouteHanlderWidget extends HookConsumerWidget {
@@ -17,6 +18,7 @@ class RouteHanlderWidget extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(loginProvider);
+    ref.watch(bleTerminalSessionProvider);
     useEffect(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         subscrbeHandlers(context, ref);

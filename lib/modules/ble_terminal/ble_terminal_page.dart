@@ -16,40 +16,34 @@ import 'package:thingsboard_app/modules/ble_terminal/terminal_command_presets.da
 import 'package:thingsboard_app/modules/ble_terminal/terminal_writer.dart';
 import 'package:thingsboard_app/thingsboard_client.dart';
 
-class BleTerminalPage extends StatelessWidget {
+/// The host owns the BLE link and its lifecycle, even while the UI is hidden.
+class BleTerminalPage extends StatefulWidget {
   const BleTerminalPage({
     super.key,
-    this.transport,
+    required this.session,
     this.commandStore,
-    this.terminalPasskey = BleTerminalSession.configuredPasskey,
+    this.commandController,
+    this.compact = false,
+    this.onMinimize,
+    this.onToggleSize,
   });
-  final BleTerminalTransport? transport;
+
+  final BleTerminalSession session;
   final SavedTerminalCommands? commandStore;
-  final String terminalPasskey;
+  final TextEditingController? commandController;
+  final bool compact;
+  final VoidCallback? onMinimize;
+  final VoidCallback? onToggleSize;
 
   @override
-  Widget build(BuildContext context) => BlocProvider(
-    create:
-        (_) => BleTerminalSession(
-          transport ?? ReactiveBleTerminalTransport(),
-          terminalPasskey: terminalPasskey,
-        ),
-    child: _TerminalView(commandStore: commandStore),
-  );
+  State<BleTerminalPage> createState() => _BleTerminalPageState();
 }
 
-class _TerminalView extends StatefulWidget {
-  const _TerminalView({this.commandStore});
-  final SavedTerminalCommands? commandStore;
-  @override
-  State<_TerminalView> createState() => _TerminalViewState();
-}
-
-class _TerminalViewState extends State<_TerminalView>
+class _BleTerminalPageState extends State<BleTerminalPage>
     with WidgetsBindingObserver {
-  final _command = TextEditingController();
+  late final _command = widget.commandController ?? TextEditingController();
   final _scroll = ScrollController();
-  late final BleTerminalSession _session;
+  BleTerminalSession get _session => widget.session;
   late final SavedTerminalCommands _store;
   List<SavedTerminalCommand> _saved = [];
   bool _loaded = false;
@@ -58,10 +52,18 @@ class _TerminalViewState extends State<_TerminalView>
   @override
   void initState() {
     super.initState();
-    _session = context.read<BleTerminalSession>();
     _store = widget.commandStore ?? SavedTerminalCommands(getIt<TbStorage>());
+    if (_session.state.device == null) _command.clear();
     WidgetsBinding.instance.addObserver(this);
+    if (_session.state.transcript.isNotEmpty) _followOutput();
     unawaited(_loadCommands());
+  }
+
+  @override
+  void didUpdateWidget(BleTerminalPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.session != oldWidget.session) _command.clear();
+    if (widget.compact != oldWidget.compact) _followOutput();
   }
 
   Future<void> _loadCommands() async {
@@ -122,21 +124,22 @@ class _TerminalViewState extends State<_TerminalView>
 
   Future<void> _manageCommands() async {
     final s = S.of(context);
+    final visible = _visibleButtons(_session.state.device);
     final index = await showDialog<int>(
       context: context,
       builder:
           (context) => SimpleDialog(
             title: Text(s.bleSavedCommands),
             children: [
-              if (_saved.isEmpty)
+              if (visible.isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(s.bleNoSavedCommands),
                 ),
-              for (var i = 0; i < _saved.length; i++)
+              for (final (i, saved) in visible)
                 ListTile(
-                  title: Text(_saved[i].label),
-                  subtitle: Text(_saved[i].command),
+                  title: Text(saved.label),
+                  subtitle: Text(saved.command),
                   trailing: const Icon(Icons.edit_outlined),
                   onTap: () => Navigator.pop(context, i),
                 ),
@@ -149,6 +152,13 @@ class _TerminalViewState extends State<_TerminalView>
     );
     if (index != null && mounted) await _editCommand(index < 0 ? null : index);
   }
+
+  Iterable<(int, SavedTerminalCommand)> _visibleButtons(
+    TerminalDevice? device,
+  ) => _saved.indexed.where(
+    (entry) =>
+        device == null || supportsSavedCommand(device.name, entry.$2.command),
+  );
 
   @override
   void didChangeMetrics() {
@@ -169,26 +179,9 @@ class _TerminalViewState extends State<_TerminalView>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.resumed:
-        _session.setForeground(true);
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-        _session.setForeground(false);
-      case AppLifecycleState.detached:
-        _session.setForeground(false);
-        unawaited(_session.disconnect());
-      case AppLifecycleState.inactive:
-        // Native pairing can make the app inactive.
-        break;
-    }
-  }
-
-  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _command.dispose();
+    if (widget.commandController == null) _command.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -208,6 +201,7 @@ class _TerminalViewState extends State<_TerminalView>
     final s = S.of(context);
     return PopupMenuButton<TerminalCommandPreset>(
       tooltip: s.bleCommandPicker,
+      constraints: const BoxConstraints(minWidth: 320, maxWidth: 360),
       icon: const Icon(Icons.terminal),
       enabled: !state.busy,
       onSelected: (preset) {
@@ -223,37 +217,49 @@ class _TerminalViewState extends State<_TerminalView>
       },
       itemBuilder: (_) {
         final project = projectTerminalCommands(state.device?.name);
-        final projectInputs = project?.commands.map((preset) => preset.input);
         final groups = [
           if (project != null) project,
-          (
-            name: s.bleCommonCommands,
-            commands: [
-              for (final preset in commonTerminalCommands)
-                if (projectInputs?.contains(preset.input) != true) preset,
-            ],
-          ),
+          (name: s.bleCommonCommands, commands: commonTerminalCommands),
         ];
+        final theme = Theme.of(context);
         return [
           for (final group in groups) ...[
-            PopupMenuItem(enabled: false, child: Text(group.name)),
+            PopupMenuItem<TerminalCommandPreset>(
+              enabled: false,
+              height: 36,
+              child: Text(
+                group.name,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ),
             for (final preset in group.commands)
-              PopupMenuItem(
+              PopupMenuItem<TerminalCommandPreset>(
                 value: preset,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 8,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Text(
-                      preset.input.trimRight(),
-                      style: const TextStyle(fontFamily: 'monospace'),
+                    Expanded(
+                      flex: 5,
+                      child: Text(
+                        preset.input,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 14,
+                        ),
+                      ),
                     ),
-                    Text(
-                      preset.description,
-                      style: Theme.of(context).textTheme.bodySmall,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 6,
+                      child: Text(
+                        preset.description,
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ),
                   ],
                 ),
@@ -282,417 +288,583 @@ class _TerminalViewState extends State<_TerminalView>
     }
   }
 
+  bool get _embedded => widget.compact || widget.onMinimize != null;
+
   @override
-  Widget build(BuildContext context) {
-    final s = S.of(context);
-    return BlocConsumer<BleTerminalSession, BleTerminalState>(
+  Widget build(BuildContext context) => BlocProvider.value(
+    value: _session,
+    child: BlocConsumer<BleTerminalSession, BleTerminalState>(
       listener: (context, state) {
         if (state.device == null) _command.clear();
         _followOutput();
       },
       builder: (context, state) {
-        final hasDevice = state.device != null;
-        final unlocked = state.phase == TerminalPhase.unlocked;
+        final s = S.of(context);
+        // The dock sizes the panel above system bars and keyboard.
         return Scaffold(
-          appBar: AppBar(
-            title: Text(s.bleTerminal),
-            actions: [
-              TextButton(
-                onPressed: _session.clearDisplay,
-                child: Text(s.bleClear),
-              ),
-              PopupMenuButton<String>(
-                onSelected: (action) {
-                  switch (action) {
-                    case 'copy':
-                      unawaited(
-                        Clipboard.setData(
-                          ClipboardData(text: state.transcript),
-                        ),
-                      );
-                    case 'export':
-                      unawaited(_export(state.transcript));
-                    case 'saved':
-                      unawaited(_manageCommands());
-                    case 'help':
-                      showDialog<void>(
-                        context: context,
-                        builder:
-                            (context) => AlertDialog(
-                              title: Text(s.bleHelp),
-                              content: SingleChildScrollView(
-                                child: Text(
-                                  '${s.blePairingGuidance}\n\n${s.bleCommandGuidance}',
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(context),
-                                  child: Text(s.done),
-                                ),
-                              ],
-                            ),
-                      );
-                  }
-                },
-                itemBuilder:
-                    (_) => [
-                      PopupMenuItem(
-                        value: 'copy',
-                        enabled: state.transcript.isNotEmpty,
-                        child: Text(s.bleCopy),
-                      ),
-                      PopupMenuItem(
-                        value: 'export',
-                        enabled: state.transcript.isNotEmpty,
-                        child: Text(s.bleExport),
-                      ),
-                      PopupMenuItem(
-                        value: 'saved',
-                        enabled: _loaded,
-                        child: Text(s.bleSavedCommands),
-                      ),
-                      PopupMenuItem(value: 'help', child: Text(s.bleHelp)),
-                    ],
-              ),
-            ],
-          ),
+          primary: !_embedded,
+          resizeToAvoidBottomInset: !_embedded,
+          appBar:
+              _embedded
+                  ? null
+                  : AppBar(
+                    title: Text(s.bleTerminal),
+                    actions: _actions(s, state),
+                  ),
           body: SafeArea(
+            top: false,
+            bottom: !_embedded,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
               child: LayoutBuilder(
-                builder:
-                    (context, constraints) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
+                builder: (context, constraints) {
+                  final height = constraints.maxHeight;
+                  final unlocked = state.phase == TerminalPhase.unlocked;
+                  final shortcuts =
+                      unlocked &&
+                      height >= 220 &&
+                      (!widget.compact ||
+                          _visibleButtons(state.device).isNotEmpty ||
+                          _loadFailed);
+                  // Keep the command field and part of the transcript in view
+                  // when the keyboard opens or the dashboard panel shrinks.
+                  final inputHeight =
+                      unlocked ? math.min(76.0, height / 3) : 0.0;
+                  final remaining = height - inputHeight - (shortcuts ? 48 : 0);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: math.min(
+                            remaining,
+                            math.max(48, remaining - 52),
+                          ),
+                        ),
+                        child: SingleChildScrollView(
+                          child: _connection(s, state),
+                        ),
+                      ),
+                      Expanded(child: _output(s, state)),
+                      if (unlocked && height >= 180) const SizedBox(height: 4),
+                      if (shortcuts) _shortcuts(s, state),
+                      if (unlocked)
                         ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: math.max(
-                              48,
-                              constraints.maxHeight - (unlocked ? 120 : 0) - 48,
-                            ),
-                          ),
-                          child: SingleChildScrollView(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      unlocked
-                                          ? Icons.bluetooth_connected
-                                          : Icons.bluetooth,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Semantics(
-                                        liveRegion: true,
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              _phase(s, state.phase),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style:
-                                                  Theme.of(
-                                                    context,
-                                                  ).textTheme.bodyMedium,
-                                            ),
-                                            if (hasDevice)
-                                              Text(
-                                                state.device!.name.isEmpty
-                                                    ? s.bleUnnamed
-                                                    : state.device!.name,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style:
-                                                    Theme.of(
-                                                      context,
-                                                    ).textTheme.bodySmall,
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    if (hasDevice)
-                                      IconButton(
-                                        tooltip: s.bleDisconnect,
-                                        onPressed: () => _session.disconnect(),
-                                        icon: const Icon(
-                                          Icons.bluetooth_disabled,
-                                        ),
-                                      ),
-                                    if (!hasDevice)
-                                      TextButton.icon(
-                                        onPressed:
-                                            state.phase ==
-                                                    TerminalPhase.scanning
-                                                ? _session.stopScan
-                                                : _session.scan,
-                                        icon: Icon(
-                                          state.phase == TerminalPhase.scanning
-                                              ? Icons.stop
-                                              : Icons.bluetooth_searching,
-                                        ),
-                                        label: Text(
-                                          state.phase == TerminalPhase.scanning
-                                              ? s.bleStopScan
-                                              : s.bleScanAction,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                if (state.phase == TerminalPhase.connecting ||
-                                    state.phase == TerminalPhase.reconnecting ||
-                                    state.phase == TerminalPhase.securing)
-                                  const LinearProgressIndicator(),
-                                if (state.failure != null)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 4,
-                                    ),
-                                    child: Text(
-                                      _failure(s, state.failure!),
-                                      style: TextStyle(
-                                        color:
-                                            Theme.of(context).colorScheme.error,
-                                      ),
-                                    ),
-                                  ),
-                                if (state.failure ==
-                                    TerminalFailure.permissions)
-                                  TextButton(
-                                    onPressed: openAppSettings,
-                                    child: Text(s.bleSettings),
-                                  ),
-                                if (state.phase == TerminalPhase.locked) ...[
-                                  if (state.invalidPasskey)
-                                    Text(
-                                      s.bleInvalidPasskey,
-                                      style: TextStyle(
-                                        color:
-                                            Theme.of(context).colorScheme.error,
-                                      ),
-                                    ),
-                                  if (state.busy) Text(s.bleAwaitUnlock),
-                                ],
-                              ],
-                            ),
-                          ),
+                          constraints: BoxConstraints(maxHeight: inputHeight),
+                          child: _commandRow(s, state),
                         ),
-                        Expanded(
-                          child:
-                              !hasDevice &&
-                                      (state.phase == TerminalPhase.scanning ||
-                                          state.devices.isNotEmpty ||
-                                          state.transcript.isEmpty)
-                                  ? state.devices.isEmpty
-                                      ? Center(
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(24),
-                                          child: Text(
-                                            s.bleScanGuidance,
-                                            textAlign: TextAlign.center,
-                                          ),
-                                        ),
-                                      )
-                                      : ListView.builder(
-                                        itemCount: state.devices.length,
-                                        itemBuilder: (context, index) {
-                                          final device = state.devices[index];
-                                          return ListTile(
-                                            leading: const Icon(
-                                              Icons.bluetooth,
-                                            ),
-                                            title: Text(
-                                              device.name.isEmpty
-                                                  ? s.bleUnnamed
-                                                  : device.name,
-                                            ),
-                                            subtitle: Text(
-                                              '${device.id} · ${device.rssi} dBm',
-                                            ),
-                                            trailing: const Icon(
-                                              Icons.chevron_right,
-                                            ),
-                                            onTap:
-                                                () => _session.connect(device),
-                                          );
-                                        },
-                                      )
-                                  : DecoratedBox(
-                                    key: const ValueKey('terminal-output'),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xff111827),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Scrollbar(
-                                      controller: _scroll,
-                                      child: SingleChildScrollView(
-                                        controller: _scroll,
-                                        padding: const EdgeInsets.all(12),
-                                        child: SelectableText.rich(
-                                          TextSpan(
-                                            children: [
-                                              for (final run in state.textRuns)
-                                                TextSpan(
-                                                  text: run.text,
-                                                  style: TextStyle(
-                                                    color:
-                                                        run.style.foreground ==
-                                                                null
-                                                            ? null
-                                                            : Color(
-                                                              run
-                                                                  .style
-                                                                  .foreground!,
-                                                            ),
-                                                    backgroundColor:
-                                                        run.style.background ==
-                                                                null
-                                                            ? null
-                                                            : Color(
-                                                              run
-                                                                  .style
-                                                                  .background!,
-                                                            ),
-                                                    fontWeight:
-                                                        run.style.bold
-                                                            ? FontWeight.bold
-                                                            : FontWeight.normal,
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                          style: const TextStyle(
-                                            fontFamily: 'monospace',
-                                            fontSize: 15,
-                                            height: 1.35,
-                                            color: Color(0xfff3f4f6),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                        ),
-                        if (unlocked) ...[
-                          SizedBox(
-                            height: 48,
-                            child:
-                                _loadFailed
-                                    ? TextButton(
-                                      onPressed: _loadCommands,
-                                      child: Text(s.bleCommandsLoadFailed),
-                                    )
-                                    : Row(
-                                      children: [
-                                        Expanded(
-                                          child: SingleChildScrollView(
-                                            scrollDirection: Axis.horizontal,
-                                            child: Row(
-                                              children: [
-                                                for (final saved in _saved)
-                                                  Padding(
-                                                    padding:
-                                                        const EdgeInsets.only(
-                                                          right: 6,
-                                                        ),
-                                                    child: Tooltip(
-                                                      message: saved.command,
-                                                      child: OutlinedButton(
-                                                        onPressed:
-                                                            state.busy
-                                                                ? null
-                                                                : () => _session
-                                                                    .sendCommand(
-                                                                      saved
-                                                                          .command,
-                                                                    ),
-                                                        child: Text(
-                                                          saved.label,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                        TextButton.icon(
-                                          onPressed:
-                                              _loaded ? _editCommand : null,
-                                          icon: const Icon(Icons.add, size: 18),
-                                          label: Text(s.bleAddCommand),
-                                        ),
-                                      ],
-                                    ),
-                          ),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _command,
-                                  enabled: !state.busy,
-                                  // Keep multiline input so pasted newlines reach validation.
-                                  minLines: 1,
-                                  maxLines: 2,
-                                  keyboardType: TextInputType.text,
-                                  textInputAction: TextInputAction.send,
-                                  autocorrect: false,
-                                  enableSuggestions: false,
-                                  decoration: InputDecoration(
-                                    hintText: s.bleCommand,
-                                    isDense: true,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 12,
-                                    ),
-                                    border: const OutlineInputBorder(),
-                                  ),
-                                  onSubmitted: (_) {
-                                    if (!state.busy) _send();
-                                  },
-                                ),
-                              ),
-                              _firmwareCommandMenu(context, state),
-                              PopupMenuButton<String>(
-                                tooltip: s.bleHistory,
-                                enabled:
-                                    !state.busy && state.history.isNotEmpty,
-                                onSelected:
-                                    (command) => _command.text = command,
-                                itemBuilder:
-                                    (_) =>
-                                        state.history.reversed
-                                            .map(
-                                              (command) => PopupMenuItem(
-                                                value: command,
-                                                child: Text(command),
-                                              ),
-                                            )
-                                            .toList(),
-                                icon: const Icon(Icons.history),
-                              ),
-                              IconButton(
-                                tooltip: s.bleSend,
-                                onPressed: state.busy ? null : _send,
-                                icon: const Icon(Icons.send),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
         );
       },
+    ),
+  );
+
+  List<Widget> _actions(S s, BleTerminalState state) => [
+    if (!_embedded)
+      TextButton(onPressed: _session.clearDisplay, child: Text(s.bleClear)),
+    if (widget.onMinimize != null)
+      IconButton(
+        tooltip: s.bleMinimize,
+        icon: const Icon(Icons.keyboard_arrow_down),
+        onPressed: widget.onMinimize,
+      ),
+    if (widget.onToggleSize != null)
+      IconButton(
+        tooltip: widget.compact ? s.bleExpand : s.bleCollapse,
+        icon: Icon(widget.compact ? Icons.fullscreen : Icons.fullscreen_exit),
+        onPressed: widget.onToggleSize,
+      ),
+    PopupMenuButton<String>(
+      onSelected: (action) {
+        switch (action) {
+          case 'clear':
+            _session.clearDisplay();
+          case 'copy':
+            unawaited(Clipboard.setData(ClipboardData(text: state.transcript)));
+          case 'export':
+            unawaited(_export(state.transcript));
+          case 'saved':
+            unawaited(_manageCommands());
+          case 'help':
+            showDialog<void>(
+              context: context,
+              builder:
+                  (context) => AlertDialog(
+                    title: Text(s.bleHelp),
+                    content: SingleChildScrollView(
+                      child: Text(
+                        '${s.blePairingGuidance}\n\n${s.bleCommandGuidance}',
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: Text(s.done),
+                      ),
+                    ],
+                  ),
+            );
+        }
+      },
+      itemBuilder:
+          (_) => [
+            if (_embedded)
+              PopupMenuItem(
+                value: 'clear',
+                enabled: state.transcript.isNotEmpty,
+                child: Text(s.bleClear),
+              ),
+            PopupMenuItem(
+              value: 'copy',
+              enabled: state.transcript.isNotEmpty,
+              child: Text(s.bleCopy),
+            ),
+            PopupMenuItem(
+              value: 'export',
+              enabled: state.transcript.isNotEmpty,
+              child: Text(s.bleExport),
+            ),
+            PopupMenuItem(
+              value: 'saved',
+              enabled: _loaded,
+              child: Text(s.bleSavedCommands),
+            ),
+            PopupMenuItem(value: 'help', child: Text(s.bleHelp)),
+          ],
+    ),
+  ];
+
+  Widget _connection(S s, BleTerminalState state) {
+    final device = state.device;
+    final scanning = state.phase == TerminalPhase.scanning;
+    final lastDevice = device == null && !scanning ? state.lastDevice : null;
+    final phase = _phase(s, state.phase);
+    final reconnecting = state.phase == TerminalPhase.reconnecting;
+    final restartUnconfirmed =
+        state.failure == TerminalFailure.write &&
+        state.history.isNotEmpty &&
+        const {'restart', 'reboot'}.contains(state.history.last.trim());
+    final theme = Theme.of(context);
+    final error = TextStyle(color: theme.colorScheme.error);
+    final dark = theme.brightness == Brightness.dark;
+    final statusColor = switch (state.phase) {
+      TerminalPhase.unlocked =>
+        dark ? Colors.tealAccent : const Color(0xff087d59),
+      TerminalPhase.reconnecting =>
+        dark ? Colors.amberAccent : const Color(0xff995300),
+      _ => null,
+    };
+    final statusStyle =
+        widget.compact ? theme.textTheme.bodySmall : theme.textTheme.bodyMedium;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            if (!_embedded || device == null) ...[
+              Icon(
+                state.phase == TerminalPhase.unlocked
+                    ? Icons.bluetooth_connected
+                    : Icons.bluetooth,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_embedded && device == null)
+                      Text(
+                        s.bleTerminal,
+                        style: theme.textTheme.titleSmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    Text(
+                      reconnecting
+                          ? '${state.reconnectAttempt}/${BleTerminalSession.maxReconnectAttempts} · $phase'
+                          : phase,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          device == null
+                              ? statusStyle
+                              : statusStyle?.copyWith(
+                                color: statusColor,
+                                fontWeight: FontWeight.w500,
+                              ),
+                    ),
+                    if (device != null) _deviceName(s, device),
+                  ],
+                ),
+              ),
+            ),
+            if (device != null)
+              IconButton(
+                tooltip: s.bleDisconnect,
+                onPressed: () => _session.disconnect(),
+                icon: const Icon(Icons.bluetooth_disabled),
+              ),
+            if (_embedded) ..._actions(s, state),
+            if (device == null && !_embedded)
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: _scanButton(s, scanning),
+                ),
+              ),
+          ],
+        ),
+        if (lastDevice != null)
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: OutlinedButton.icon(
+                  onPressed: () => _session.connect(lastDevice),
+                  icon: const Icon(Icons.refresh),
+                  label: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.bleReconnect,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      _deviceName(s, lastDevice),
+                    ],
+                  ),
+                ),
+              ),
+              if (_embedded)
+                Expanded(
+                  child: TextButton(
+                    onPressed: _session.scan,
+                    child: Text(s.bleScanAction),
+                  ),
+                ),
+            ],
+          )
+        else if (_embedded &&
+            device == null &&
+            (scanning || state.devices.isNotEmpty))
+          _scanButton(s, scanning),
+        if (state.phase == TerminalPhase.connecting ||
+            reconnecting ||
+            state.phase == TerminalPhase.securing ||
+            scanning)
+          const LinearProgressIndicator(),
+        if (state.failure != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              restartUnconfirmed
+                  ? s.bleRestartUnconfirmed
+                  : _failure(s, state.failure!),
+              style:
+                  restartUnconfirmed
+                      ? TextStyle(
+                        color:
+                            dark ? Colors.amberAccent : const Color(0xff995300),
+                      )
+                      : error,
+            ),
+          ),
+        if (state.failure == TerminalFailure.permissions)
+          TextButton(onPressed: openAppSettings, child: Text(s.bleSettings)),
+        if (state.phase == TerminalPhase.locked) ...[
+          if (state.invalidPasskey) Text(s.bleInvalidPasskey, style: error),
+          if (state.busy) Text(s.bleAwaitUnlock),
+        ],
+      ],
     );
   }
+
+  Widget _scanButton(S s, bool scanning) => FilledButton.icon(
+    onPressed: scanning ? _session.stopScan : _session.scan,
+    icon: Icon(scanning ? Icons.stop : Icons.bluetooth_searching),
+    label: Text(
+      scanning ? s.bleStopScan : s.bleScanAction,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
+
+  // Ellipsize only the product. The MAC distinguishes neighboring units.
+  Widget _deviceName(S s, TerminalDevice device) {
+    final name = device.name.isEmpty ? s.bleUnnamed : device.name;
+    final split = name.lastIndexOf('-');
+    final hasMac = split > 0 && name.length - split == 13;
+    final style = Theme.of(context).textTheme.bodySmall;
+    final product = Text(
+      hasMac ? name.substring(0, split) : name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    return Tooltip(
+      message: name,
+      child:
+          !hasMac
+              ? product
+              : LayoutBuilder(
+                builder: (context, constraints) {
+                  final stacked =
+                      constraints.maxWidth <
+                      MediaQuery.textScalerOf(context).scale(170);
+                  final suffix = Text(
+                    name.substring(stacked ? split + 1 : split),
+                    style: style,
+                    maxLines: 1,
+                  );
+                  return stacked
+                      ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          product,
+                          FittedBox(fit: BoxFit.scaleDown, child: suffix),
+                        ],
+                      )
+                      : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [Flexible(child: product), suffix],
+                      );
+                },
+              ),
+    );
+  }
+
+  Widget _output(S s, BleTerminalState state) {
+    if (state.transcript.isEmpty &&
+        state.devices.isEmpty &&
+        state.lastDevice != null &&
+        (state.phase == TerminalPhase.securing ||
+            state.failure == TerminalFailure.security ||
+            state.failure == TerminalFailure.pairingFailed)) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(widget.compact ? 12 : 24),
+          child: Text(s.blePairingPrompt, textAlign: TextAlign.center),
+        ),
+      );
+    }
+    if (state.device == null &&
+        (state.phase == TerminalPhase.scanning ||
+            state.devices.isNotEmpty ||
+            state.transcript.isEmpty)) {
+      if (state.devices.isEmpty) {
+        final scanning = state.phase == TerminalPhase.scanning;
+        return Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(widget.compact ? 12 : 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  scanning ? s.bleScanningGuidance : s.bleScanGuidance,
+                  textAlign: TextAlign.center,
+                ),
+                if (_embedded && !scanning && state.lastDevice == null) ...[
+                  const SizedBox(height: 12),
+                  _scanButton(s, false),
+                ],
+              ],
+            ),
+          ),
+        );
+      }
+      final showLog =
+          state.transcript.isNotEmpty && state.phase != TerminalPhase.scanning;
+      return ListView.separated(
+        separatorBuilder: (_, _) => const Divider(height: 1),
+        itemCount: state.devices.length + (showLog ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (showLog && index == 0) {
+            return TextButton.icon(
+              onPressed: _session.dismissScanResults,
+              icon: const Icon(Icons.terminal),
+              label: Text(s.bleShowLog),
+            );
+          }
+          final device = state.devices[showLog ? index - 1 : index];
+          return ListTile(
+            dense: false,
+            minTileHeight: 64,
+            minVerticalPadding: 8,
+            minLeadingWidth: 24,
+            horizontalTitleGap: 8,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            leading: const Icon(Icons.bluetooth),
+            title: Text(device.name.isEmpty ? s.bleUnnamed : device.name),
+            subtitle: Tooltip(
+              message: device.id,
+              child: Text(
+                '${device.rssi} dBm · ${device.id}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _session.connect(device),
+          );
+        },
+      );
+    }
+    return DecoratedBox(
+      key: const ValueKey('terminal-output'),
+      decoration: BoxDecoration(
+        color: const Color(0xff111827),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Scrollbar(
+        controller: _scroll,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          padding: EdgeInsets.all(widget.compact ? 8 : 12),
+          child: SelectableText.rich(
+            TextSpan(
+              children: [
+                for (final run in state.textRuns)
+                  TextSpan(
+                    text: run.text,
+                    style: TextStyle(
+                      color:
+                          run.style.foreground == null
+                              ? null
+                              : Color(run.style.foreground!),
+                      backgroundColor:
+                          run.style.background == null
+                              ? null
+                              : Color(run.style.background!),
+                      fontWeight:
+                          run.style.bold ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+              ],
+            ),
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: widget.compact ? 14 : 15,
+              height: 1.35,
+              color: const Color(0xfff3f4f6),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _shortcuts(S s, BleTerminalState state) => SizedBox(
+    height: 48,
+    child:
+        _loadFailed
+            ? TextButton(
+              onPressed: _loadCommands,
+              child: Text(s.bleCommandsLoadFailed),
+            )
+            : Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final (_, saved) in _visibleButtons(state.device))
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Tooltip(
+                              message: saved.command,
+                              child: OutlinedButton(
+                                onPressed:
+                                    state.busy
+                                        ? null
+                                        : () =>
+                                            _session.sendCommand(saved.command),
+                                child: Text(saved.label),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (widget.compact)
+                  IconButton(
+                    tooltip: s.bleAddCommand,
+                    onPressed: _loaded ? _editCommand : null,
+                    icon: const Icon(Icons.add),
+                  )
+                else
+                  TextButton.icon(
+                    onPressed: _loaded ? _editCommand : null,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(s.bleAddCommand),
+                  ),
+              ],
+            ),
+  );
+
+  Widget _commandRow(S s, BleTerminalState state) => Row(
+    children: [
+      Expanded(
+        child: TextField(
+          controller: _command,
+          enabled: !state.busy,
+          // Keep multiline input so pasted newlines reach validation.
+          minLines: 1,
+          maxLines: 2,
+          keyboardType: TextInputType.text,
+          textInputAction: TextInputAction.send,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            hintText: s.bleCommand,
+            hintMaxLines: 1,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 12,
+            ),
+            border: const OutlineInputBorder(),
+          ),
+          onSubmitted: (_) {
+            if (!state.busy) _send();
+          },
+        ),
+      ),
+      _firmwareCommandMenu(context, state),
+      PopupMenuButton<String>(
+        tooltip: s.bleHistory,
+        enabled: !state.busy && state.history.isNotEmpty,
+        onSelected: (command) => _command.text = command,
+        itemBuilder:
+            (_) =>
+                state.history.reversed
+                    .map(
+                      (command) =>
+                          PopupMenuItem(value: command, child: Text(command)),
+                    )
+                    .toList(),
+        icon: const Icon(Icons.history),
+      ),
+      IconButton(
+        tooltip: s.bleSend,
+        onPressed: state.busy ? null : _send,
+        icon: const Icon(Icons.send),
+      ),
+    ],
+  );
 
   String _phase(S s, TerminalPhase phase) => switch (phase) {
     TerminalPhase.disconnected => s.bleDisconnected,

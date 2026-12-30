@@ -1,5 +1,5 @@
-import 'package:go_router/go_router.dart';
 import 'package:thingsboard_app/config/routes/v2/router_2.dart';
+import 'package:thingsboard_app/config/routes/v2/routes_config/app_route.dart';
 import 'package:thingsboard_app/modules/alarm/presentation/view/alarm_details_page.dart';
 import 'package:thingsboard_app/modules/alarm/presentation/view/alarms_page.dart';
 import 'package:thingsboard_app/modules/alarm/presentation/view/alarms_search_page.dart';
@@ -11,7 +11,7 @@ class AlarmRoutes {
 
 // Alarm management routes
 final alarmRoutes = [
-  GoRoute(
+  AppRoute(
     path: AlarmRoutes.alarms,
     builder: (context, state) {
       final searchMode = state.uri.queryParameters['search'] == 'true';
@@ -24,7 +24,7 @@ final alarmRoutes = [
       }
     },
     routes: [
- GoRoute(
+ AppRoute(
     path: '${AlarmRoutes.alarmDetails}/:id',
    parentNavigatorKey: globalNavigatorKey,
     builder: (context, state) {
