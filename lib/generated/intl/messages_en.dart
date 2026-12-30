@@ -296,6 +296,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "bleButtonLabel": MessageLookupByLibrary.simpleMessage("Button name"),
     "bleClear": MessageLookupByLibrary.simpleMessage("Clear Log"),
+    "bleCollapse": MessageLookupByLibrary.simpleMessage("Dock terminal"),
     "bleCommand": MessageLookupByLibrary.simpleMessage("ASCII command"),
     "bleCommandGuidance": MessageLookupByLibrary.simpleMessage(
       "Use help to discover commands for this firmware. Send one ASCII command at a time (up to 240 characters). Bulk pasting is disabled.",
@@ -323,6 +324,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Edit command button",
     ),
     "bleError": MessageLookupByLibrary.simpleMessage("BLE terminal error"),
+    "bleExpand": MessageLookupByLibrary.simpleMessage("Expand terminal"),
     "bleExport": MessageLookupByLibrary.simpleMessage(
       "Export sanitized output",
     ),
@@ -349,6 +351,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "bleLocked": MessageLookupByLibrary.simpleMessage(
       "Secure BLE connection · terminal locked",
     ),
+    "bleMinimize": MessageLookupByLibrary.simpleMessage("Minimize terminal"),
     "bleMissingUart": MessageLookupByLibrary.simpleMessage(
       "The device does not expose the required Nordic UART service, TX read / notify, and RX write-with-response characteristics.",
     ),
@@ -359,12 +362,20 @@ class MessageLookup extends MessageLookupByLibrary {
       "Terminal notification subscription failed. Reconnect to try automatic unlock again.",
     ),
     "blePairingGuidance": MessageLookupByLibrary.simpleMessage(
-      "Complete the phone’s Bluetooth pairing dialog once using the device’s six-digit passkey, including its leading zero. Bonded devices normally skip this dialog. The app automatically unlocks the terminal after securing each connection. Authentication output is hidden; commands remain disabled until the device confirms unlock.",
+      "Enter the device’s six-digit passkey, including its leading zero, in your phone’s Bluetooth pairing dialog. Paired devices usually skip this step. The terminal unlocks automatically and hides authentication output. If pairing keeps failing, forget the device in Bluetooth settings, clear its saved pairing as described in its manual, then pair again.",
+    ),
+    "blePairingPrompt": MessageLookupByLibrary.simpleMessage(
+      "Complete Bluetooth pairing if prompted. On Android, swipe down to check for pairing requests. A second notification may ask for the PIN.",
     ),
     "blePermissionError": MessageLookupByLibrary.simpleMessage(
       "Allow Bluetooth / Nearby devices permissions in app settings. Android 11 and earlier also need location permission for BLE scanning.",
     ),
+    "bleReconnect": MessageLookupByLibrary.simpleMessage("Reconnect"),
     "bleReconnecting": MessageLookupByLibrary.simpleMessage("Reconnecting…"),
+    "bleResize": MessageLookupByLibrary.simpleMessage("Resize terminal"),
+    "bleRestartUnconfirmed": MessageLookupByLibrary.simpleMessage(
+      "A restart can interrupt confirmation. Check the logs before retrying. Nothing was resent.",
+    ),
     "bleSaveCommand": MessageLookupByLibrary.simpleMessage("Save button"),
     "bleSavedCommands": MessageLookupByLibrary.simpleMessage(
       "Saved command buttons",
@@ -372,17 +383,21 @@ class MessageLookup extends MessageLookupByLibrary {
     "bleScan": MessageLookupByLibrary.simpleMessage("Scan nearby devices"),
     "bleScanAction": MessageLookupByLibrary.simpleMessage("Scan"),
     "bleScanGuidance": MessageLookupByLibrary.simpleMessage(
-      "Tap Scan to find nearby UART devices. Keep Bluetooth on and your device nearby.",
+      "Scan for nearby SchwaTech devices. On newer firmware, the last 12 characters match the Wi-Fi MAC address.",
     ),
     "bleScanning": MessageLookupByLibrary.simpleMessage("Scanning…"),
+    "bleScanningGuidance": MessageLookupByLibrary.simpleMessage(
+      "Keep the device nearby with Bluetooth on.",
+    ),
     "bleSecuring": MessageLookupByLibrary.simpleMessage(
       "Securing BLE connection…",
     ),
     "bleSecurityError": MessageLookupByLibrary.simpleMessage(
-      "Secure pairing failed or timed out. Reconnect and complete the native pairing dialog within 30 seconds. If a saved bond is stale, forget this device in the phone’s Bluetooth settings, clear the device bond using its documented procedure, and pair again.",
+      "Pairing failed or timed out. Tap Reconnect and watch for a Bluetooth pairing request.",
     ),
     "bleSend": MessageLookupByLibrary.simpleMessage("Send command"),
     "bleSettings": MessageLookupByLibrary.simpleMessage("Open app settings"),
+    "bleShowLog": MessageLookupByLibrary.simpleMessage("Show log"),
     "bleStopScan": MessageLookupByLibrary.simpleMessage("Stop scan"),
     "bleTerminal": MessageLookupByLibrary.simpleMessage("BLE Terminal"),
     "bleUnlockTimeout": MessageLookupByLibrary.simpleMessage(
@@ -394,7 +409,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "BLE Terminal is supported on Android and iOS devices with Bluetooth Low Energy.",
     ),
     "bleWriteError": MessageLookupByLibrary.simpleMessage(
-      "A write failed; the command may be incomplete or may already have executed. The session was disconnected. Reconnect and inspect the device before manually sending another command.",
+      "Delivery uncertain. Check the device before resending. No command was replayed.",
     ),
     "calculatedField": MessageLookupByLibrary.simpleMessage("Calculated field"),
     "cancel": MessageLookupByLibrary.simpleMessage("Cancel"),

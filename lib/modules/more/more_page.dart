@@ -35,56 +35,46 @@ class MorePage extends HookConsumerWidget {
       getIt<NotificationService>().updateNotificationsCount();
       return null;
     }, []);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
+    final divider = Divider(
+      color: Colors.black.withValues(alpha: .05),
+      thickness: 1,
+      height: 0,
+    );
+    // The dock can leave less space than the profile and fixed actions need.
+    // Scroll them with the menu while keeping the footer low on tall screens.
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+          sliver: SliverToBoxAdapter(
             child: Column(
               spacing: 20,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ProfileWidget(userDetails: userDetails, user: login.user),
-                if(items.isNotEmpty)
-                ...[Divider(
-                  color: Colors.black.withValues(alpha: .05),
-                  thickness: 1,
-                  height: 0,
-                ),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children:
-                          items
-                              .map(
-                                (e) => MoreMenuItemWidget(
-                                  TbMainNavigationItem(
-                                    title: NavigationHelper.getLocalizedTitle(
-                                      context,
-                                      e.id,
-                                      e.path,
-                                      e.title,
-                                    ),
-                                    icon: e.icon,
-                                    path: e.path,
-                                    showAdditionalIcon: e.showNotificationBadge,
-                                  ),
-                                  onTap: () {
-                                    context.push(e.path);
-                                  },
-                                ),
-                              )
-                              .toList(),
-                    ),
+                if (items.isNotEmpty) ...[
+                  divider,
+                  Column(
+                    children: [
+                      for (final item in items)
+                        MoreMenuItemWidget(
+                          TbMainNavigationItem(
+                            title: NavigationHelper.getLocalizedTitle(
+                              context,
+                              item.id,
+                              item.path,
+                              item.title,
+                            ),
+                            icon: item.icon,
+                            path: item.path,
+                            showAdditionalIcon: item.showNotificationBadge,
+                          ),
+                          onTap: () => context.push(item.path),
+                        ),
+                    ],
                   ),
-                ),
-               ],
-                Divider(
-                  color: Colors.black.withValues(alpha: .05),
-                  thickness: 1,
-                  height: 0,
-                ),
+                ],
+                divider,
                 MoreMenuItemWidget(
                   TbMainNavigationItem(
                     title: S.of(context).bleTerminal,
@@ -101,16 +91,23 @@ class MorePage extends HookConsumerWidget {
                   ),
                   showTrailing: false,
                   color: AppColors.textError,
-                  onTap: () async  {
-                 await    ref.read(loginProvider.notifier).logout();
-                  },
+                  onTap: () => ref.read(loginProvider.notifier).logout(),
                 ),
               ],
             ),
           ),
-          const MorePageFooter(),
-        ],
-      ),
+        ),
+        const SliverFillRemaining(
+          hasScrollBody: false,
+          child: Align(
+            alignment: AlignmentDirectional.bottomStart,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
+              child: MorePageFooter(),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

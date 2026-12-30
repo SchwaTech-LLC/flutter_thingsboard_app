@@ -6,8 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:thingsboard_app/core/auth/login/models/login_state.dart';
+import 'package:thingsboard_app/core/auth/login/provider/login_provider.dart';
 import 'package:thingsboard_app/generated/l10n.dart';
 import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_page.dart';
+import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_provider.dart';
 import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_session.dart';
 import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_transport.dart';
 import 'package:thingsboard_app/modules/ble_terminal/saved_terminal_commands.dart';
@@ -15,6 +19,8 @@ import 'package:thingsboard_app/modules/ble_terminal/terminal_parser.dart';
 import 'package:thingsboard_app/modules/ble_terminal/terminal_writer.dart';
 
 import 'package:thingsboard_app/thingsboard_client.dart';
+
+import 'ble_terminal_auth_test.dart' show TestLogin;
 
 const testTerminalPasskey = '012345';
 
@@ -45,6 +51,7 @@ class FakeTransport implements BleTerminalTransport {
   final writes = <List<int>>[];
   final connectionIds = <String>[];
   final discoveryIds = <String>[];
+  final permissionRequests = <bool>[];
   int notificationSubscriptions = 0;
   Completer<void>? _nextConnection;
   Completer<void>? readyGate;
@@ -58,6 +65,7 @@ class FakeTransport implements BleTerminalTransport {
   int get payloadSize => 20;
   @override
   Future<void> ready({bool requestPermissions = true}) async {
+    permissionRequests.add(requestPermissions);
     await readyGate?.future;
   }
 
@@ -115,20 +123,41 @@ const device = TerminalDevice(id: 'ble-id', name: 'truncated', rssi: -45);
 
 Future<void> flush() => Future<void>.delayed(Duration.zero);
 
-Widget terminalApp(FakeTransport transport) => MaterialApp(
-  localizationsDelegates: const [
-    S.delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-  ],
-  supportedLocales: S.delegate.supportedLocales,
-  home: BleTerminalPage(
-    terminalPasskey: testTerminalPasskey,
-    transport: transport,
-    commandStore: SavedTerminalCommands(MemoryStorage()),
-  ),
-);
+class _LoggedIn extends TestLogin {
+  @override
+  LoginState build() =>
+      const LoginState(isUserLoaded: true, userScope: Authority.CUSTOMER_USER);
+}
+
+Widget terminalApp(FakeTransport transport, [SavedTerminalCommands? store]) =>
+    ProviderScope(
+      overrides: [
+        loginProvider.overrideWith(_LoggedIn.new),
+        bleTerminalSessionProvider.overrideWith(
+          (ref) => createTerminalSession(
+            ref,
+            transport: transport,
+            terminalPasskey: testTerminalPasskey,
+          ),
+        ),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: const [
+          S.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: S.delegate.supportedLocales,
+        home: Consumer(
+          builder:
+              (context, ref, _) => BleTerminalPage(
+                session: ref.watch(bleTerminalSessionProvider)!,
+                commandStore: store ?? SavedTerminalCommands(MemoryStorage()),
+              ),
+        ),
+      ),
+    );
 
 Future<void> connectLocked(
   BleTerminalSession session,
@@ -181,8 +210,8 @@ void main() {
       await unlockSession(session, transport);
       await transport.output.close();
       await flush();
-      expect(session.state.phase, TerminalPhase.error);
-      expect(session.state.failure, TerminalFailure.notifications);
+      expect(session.state.phase, TerminalPhase.reconnecting);
+      expect(transport.connections.hasListener, isFalse);
       await session.sendCommand('help');
       expect(transport.writes.length, 1);
     },
@@ -321,10 +350,16 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     addTearDown(tester.view.reset);
     final picker = find.byTooltip('Firmware commands');
+    final store = SavedTerminalCommands(MemoryStorage());
+    await store.save([
+      const SavedTerminalCommand(label: 'Find meter', command: 'discoverMeter'),
+      const SavedTerminalCommand(label: 'Fuel level', command: 'fuel'),
+      const SavedTerminalCommand(label: 'Memory', command: 'heap'),
+    ]);
 
     Future<FakeTransport> openPickerFor(String name) async {
       final transport = FakeTransport();
-      await tester.pumpWidget(terminalApp(transport));
+      await tester.pumpWidget(terminalApp(transport, store));
       await tester.pumpAndSettle();
       expect(picker, findsNothing);
       final session =
@@ -347,6 +382,8 @@ void main() {
 
     final amrMini = await openPickerFor('AMRmini-140-CBCB04-BLE');
     expect(find.text('discoverMeter'), findsOneWidget);
+    expect(find.text('Find meter'), findsOneWidget);
+    expect(find.text('Fuel level'), findsNothing);
     expect(find.text('sensors'), findsNothing);
     expect(find.text('meterRead'), findsNothing);
     final writesBeforeSelection = amrMini.writes.length;
@@ -364,10 +401,27 @@ void main() {
 
     final generator = await openPickerFor('GeneratorMonitor-fcb4679224f0');
     expect(find.text('sensors'), findsOneWidget);
+    expect(find.text('Fuel level'), findsOneWidget);
+    expect(find.text('Find meter'), findsNothing);
+    expect(find.text('Memory'), findsOneWidget);
     expect(find.text('discoverMeter'), findsNothing);
-    expect(find.text('Common commands'), findsOneWidget);
+    expect(find.text('netStatus'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('sensors')).dy,
+      lessThan(tester.getTopLeft(find.text('devName')).dy),
+    );
     expect(tester.takeException(), isNull);
     await closeTerminal(generator);
+
+    final light = await openPickerFor('LightOnOff-001122334455');
+    expect(find.text('devInfo'), findsOneWidget);
+    expect(find.text('sensors'), findsNothing);
+    expect(find.text('discoverMeter'), findsNothing);
+    expect(find.text('Fuel level'), findsNothing);
+    expect(find.text('Find meter'), findsNothing);
+    expect(find.text('Memory'), findsOneWidget);
+    await closeTerminal(light);
+    expect(await store.load(), hasLength(3));
   });
 
   testWidgets('app switching keeps the existing BLE link subscribed', (
@@ -445,37 +499,134 @@ void main() {
     },
   );
 
-  test('resume retries a late disconnect with a bounded backoff', () async {
+  test(
+    'repeated reboots recover logs and commands without replay, even on a lost acknowledgement',
+    () async {
+      final transport = FakeTransport();
+      final session = BleTerminalSession(
+        transport,
+        terminalPasskey: testTerminalPasskey,
+      );
+      addTearDown(() async {
+        await session.close();
+        await transport.dispose();
+      });
+      await connectLocked(session, transport);
+      await unlockSession(session, transport);
+      transport.notify('old log');
+      final log = StringBuffer('app> old log');
+      const unlock = '$testTerminalPasskey\n';
+      final expectedWrites = [unlock];
+      const probes = ['timeInfo', 'heap', 'mac'];
+      for (var i = 0; i < probes.length; i++) {
+        final next = transport.nextConnection();
+        if (i == 0) {
+          // A fast reboot can drop the link before the final write completes.
+          transport.writeGate = Completer<void>();
+          final sent = session.sendCommand('restart');
+          await flush();
+          transport.writeGate!.completeError(StateError('Lost link'));
+          await sent;
+          transport.writeGate = null;
+          expect(session.state.failure, TerminalFailure.write);
+        } else {
+          await session.sendCommand('restart');
+          transport.connections.add(false);
+          await flush();
+        }
+        expect(session.state.phase, TerminalPhase.reconnecting);
+        expect(session.state.transcript, log.toString());
+        expect(transport.output.hasListener, isFalse);
+        await next;
+        transport.connections.add(true);
+        await flush();
+        expect(session.state.phase, TerminalPhase.locked);
+        await session.sendCommand('restart'); // Ignored until unlocked.
+        await unlockSession(session, transport);
+        expect(session.state.reconnectAttempt, 0);
+        expect(session.state.history.last, 'restart');
+        expect(transport.notificationSubscriptions, i + 2);
+
+        final command = probes[i];
+        await session.sendCommand(command);
+        transport.notify('$command\r\nreply $i');
+        log.write('\napp> $command\nreply $i');
+        expect(session.state.transcript, log.toString());
+        expectedWrites.addAll(['restart\n', unlock, '$command\n']);
+        expect(transport.writes.map(ascii.decode), expectedWrites);
+      }
+      expect(transport.permissionRequests, [true, false, false, false]);
+      expect(
+        transport.connectionIds,
+        List.filled(probes.length + 1, device.id),
+      );
+      await session.disconnect();
+      expect(transport.connections.hasListener, isFalse);
+      expect(transport.output.hasListener, isFalse);
+      expect(session.state.transcript, log.toString());
+    },
+  );
+
+  testWidgets('bounded recovery keeps the log available for manual retry', (
+    tester,
+  ) async {
     final transport = FakeTransport();
     final session = BleTerminalSession(
       transport,
       terminalPasskey: testTerminalPasskey,
     );
-    addTearDown(() async {
-      await session.close();
-      await transport.dispose();
-    });
-    await connectLocked(session, transport);
-    await unlockSession(session, transport);
-    session.setForeground(false);
-    session.setForeground(true);
-    for (final delay in [
-      Duration.zero,
-      const Duration(seconds: 1),
-      const Duration(seconds: 2),
-    ]) {
-      final next = transport.nextConnection();
-      final elapsed = Stopwatch()..start();
+    await session.connect(device);
+    transport.connections.add(true);
+    await tester.pump();
+    transport.notify('BLE terminal unlocked\napp> \x1b[31mprior log');
+    await tester.pump(const Duration(milliseconds: 80));
+    final style = session.state.textRuns.last.style;
+    Future<void> dropLink() async {
       transport.connections.add(false);
-      await next;
-      expect(elapsed.elapsed, greaterThanOrEqualTo(delay));
+      // Broadcast subscription cancellation can complete outside the test
+      // clock. Finish teardown before advancing the reconnect timer.
+      await tester.pump();
+      await tester.runAsync(flush);
+      await tester.pump();
     }
-    transport.connections.add(false);
-    await flush();
-    expect(transport.connectionIds, hasLength(4));
+
+    for (final wait in [500, 1000, 2000, 4000, 8000]) {
+      final prior = transport.connectionIds.length;
+      await dropLink();
+      expect(session.state.reconnectAttempt, prior);
+      await tester.pump(Duration(milliseconds: wait - 1));
+      expect(transport.connectionIds, hasLength(prior));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(transport.connectionIds, hasLength(prior + 1));
+    }
+    await dropLink();
+    await tester.pump(const Duration(minutes: 1));
+    expect(transport.connectionIds, hasLength(6));
     expect(session.state.phase, TerminalPhase.error);
     expect(session.state.device, isNull);
     expect(transport.connections.hasListener, isFalse);
+    expect(session.state.transcript, 'app> prior log');
+
+    await session.connect(session.state.lastDevice!);
+    transport.connections.add(true);
+    await tester.pump();
+    transport.notify('012345\nBLE terminal unlocked\napp> fresh');
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(session.state.transcript, 'app> prior log\napp> fresh');
+    final oldRun = session.state.textRuns.firstWhere(
+      (run) => run.text.contains('prior log'),
+    );
+    expect(oldRun.style, style);
+    expect(session.state.textRuns.last.style, const TerminalStyle());
+
+    await tester.runAsync(session.disconnect);
+    await session.connect(
+      const TerminalDevice(id: 'another-id', name: 'truncated', rssi: -30),
+    );
+    expect(session.state.transcript, isEmpty);
+    expect(session.state.textRuns, isEmpty);
+    await tester.runAsync(session.close);
+    await tester.runAsync(transport.dispose);
   });
 
   test('manual disconnect cancels recovery while waiting to retry', () async {
@@ -631,6 +782,9 @@ void main() {
       expect(parser.text, 'z' * 12);
       expect(parser.runs.single.text, parser.text);
       expect(parser.runs.single.style.foreground, 0xff2472c8);
+      // An edit within one notification must not resurrect evicted text.
+      parser.add('X\b');
+      expect(parser.text, 'z' * 11);
       parser.clear();
       expect(parser.runs, isEmpty);
       parser.reset();
@@ -754,10 +908,12 @@ void main() {
       expect(session.state.transcript, 'app> '); // no local duplicate echo
       transport.notify('help\r\nresponse\r\napp> ');
       expect(session.state.transcript, 'app> help\nresponse\napp> ');
-      await session.disconnect();
+      final disconnecting = session.disconnect();
       await connectLocked(session, transport);
+      await disconnecting;
       await session.sendCommand('heap');
       expect(session.state.history, isEmpty);
+      expect(session.state.transcript, 'app> help\nresponse\napp> ');
       expect(transport.writes.length, 3); // one unlock per connection + help
     },
   );
@@ -868,9 +1024,9 @@ void main() {
       transport.connections.add(false);
       transport.writeGate!.complete();
       await command;
-      expect(session.state.phase, TerminalPhase.error);
-      expect(session.state.device, isNull);
-      expect(session.state.history, isEmpty);
+      expect(session.state.phase, TerminalPhase.reconnecting);
+      expect(session.state.failure, TerminalFailure.write);
+      await session.sendCommand('heap');
       expect(transport.writes.length, 2); // unlock + first command chunk
     },
   );

@@ -1,4 +1,4 @@
-import 'package:go_router/go_router.dart';
+import 'package:thingsboard_app/config/routes/v2/routes_config/app_route.dart';
 import 'package:thingsboard_app/modules/url/url_page.dart';
 
 class UrlRoutes {
@@ -7,7 +7,7 @@ class UrlRoutes {
 
 // URL page routes
 final urlRoutes = [
-  GoRoute(
+  AppRoute(
     path: '${UrlRoutes.url}/:link',
 
     builder: (context, state) {

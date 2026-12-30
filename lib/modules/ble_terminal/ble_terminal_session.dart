@@ -22,7 +22,8 @@ class BleTerminalState {
   const BleTerminalState({
     this.phase = TerminalPhase.disconnected,
     this.devices = const [],
-    this.device,
+    this.lastDevice,
+    this.reconnectAttempt = 0,
     this.transcript = '',
     this.textRuns = const [],
     this.history = const [],
@@ -33,7 +34,8 @@ class BleTerminalState {
 
   final TerminalPhase phase;
   final List<TerminalDevice> devices;
-  final TerminalDevice? device;
+  final TerminalDevice? lastDevice;
+  final int reconnectAttempt;
   final String transcript;
   final List<TerminalTextRun> textRuns;
   final List<String> history;
@@ -41,10 +43,18 @@ class BleTerminalState {
   final bool busy;
   final bool invalidPasskey;
 
+  TerminalDevice? get device => switch (phase) {
+    TerminalPhase.disconnected ||
+    TerminalPhase.scanning ||
+    TerminalPhase.error => null,
+    _ => lastDevice,
+  };
+
   BleTerminalState copyWith({
     TerminalPhase? phase,
     List<TerminalDevice>? devices,
     TerminalDevice? device,
+    int? reconnectAttempt,
     String? transcript,
     List<TerminalTextRun>? textRuns,
     List<String>? history,
@@ -52,11 +62,11 @@ class BleTerminalState {
     bool? busy,
     bool? invalidPasskey,
     bool clearFailure = false,
-    bool clearDevice = false,
   }) => BleTerminalState(
     phase: phase ?? this.phase,
     devices: devices ?? this.devices,
-    device: clearDevice ? null : device ?? this.device,
+    lastDevice: device ?? lastDevice,
+    reconnectAttempt: reconnectAttempt ?? this.reconnectAttempt,
     transcript: transcript ?? this.transcript,
     textRuns: textRuns ?? this.textRuns,
     history: history ?? this.history,
@@ -84,13 +94,16 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
 
   static const configuredPasskey = String.fromEnvironment('bleTerminalPasskey');
   static final _sixDigits = RegExp(r'^[0-9]{6}$');
+  // Give native GATT teardown time to finish, then cover a peripheral reboot
+  // even when the OS immediately rejects connections to an offline device.
   static const _reconnectDelays = [
-    Duration.zero,
+    Duration(milliseconds: 500),
     Duration(seconds: 1),
     Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
   ];
-  // The native disconnect event can be delivered shortly after resume.
-  static const _resumeGrace = Duration(seconds: 5);
+  static int get maxReconnectAttempts => _reconnectDelays.length;
 
   final BleTerminalTransport transport;
   final String _terminalPasskey;
@@ -106,8 +119,6 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
   StreamSubscription<String>? _notifications;
   Timer? _deadline;
   Timer? _reconnectTimer;
-  final _sinceResume = Stopwatch();
-  int _reconnectAttempts = 0;
   bool _reconnectPending = false;
   bool _foreground = true;
   int _epoch = 0;
@@ -121,14 +132,8 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
     if (_closing || _foreground == foreground) return;
     _foreground = foreground;
     if (foreground) {
-      if (state.device != null && !_reconnectPending) {
-        _sinceResume
-          ..reset()
-          ..start();
-      }
       _scheduleReconnect();
     } else {
-      _sinceResume.stop();
       _reconnectTimer?.cancel();
       _reconnectTimer = null;
       unawaited(stopScan());
@@ -136,7 +141,7 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
   }
 
   Future<void> scan() async {
-    if (_closing || _linkCleanup != null || state.device != null) return;
+    if (_closing || state.device != null) return;
     final cleanup = disconnect();
     final epoch = _epoch;
     await cleanup;
@@ -187,8 +192,19 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
     if (state.phase == TerminalPhase.scanning) await disconnect();
   }
 
+  void dismissScanResults() {
+    if (_closing ||
+        state.device != null ||
+        state.phase == TerminalPhase.scanning) {
+      return;
+    }
+    emit(state.copyWith(devices: const []));
+  }
+
   Future<void> connect(TerminalDevice device) async {
-    if (_closing || _linkCleanup != null || state.device != null) return;
+    if (_closing || state.device != null) return;
+    // A user can tap Reconnect as soon as the disconnected state is shown.
+    // Join any in-flight teardown before opening another GATT link.
     final cleanup = disconnect();
     final epoch = _epoch;
     await cleanup;
@@ -197,13 +213,16 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
         state.phase == TerminalPhase.error) {
       return;
     }
+    // Keep a single in-memory transcript per session, including rescans and
+    // manual retries. Never mix output from different peripherals.
+    if (device.id != state.lastDevice?.id) _parser.clear();
     emit(
       state.copyWith(
         phase: TerminalPhase.connecting,
         device: device,
         devices: [],
-        transcript: '',
-        textRuns: const [],
+        transcript: _parser.text,
+        textRuns: _parser.runs,
         history: [],
         busy: false,
         invalidPasskey: false,
@@ -215,7 +234,7 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
 
   Future<void> _startConnection(int epoch, String id) async {
     try {
-      if (_reconnectAttempts == 0) {
+      if (state.reconnectAttempt == 0) {
         await transport.ready();
       } else {
         await transport
@@ -223,9 +242,8 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
             .timeout(const Duration(seconds: 8));
       }
       if (!_current(epoch)) return;
-      if (!_foreground && _reconnectAttempts > 0) {
+      if (!_foreground && state.reconnectAttempt > 0) {
         // The app moved to the background while checking BLE availability.
-        _reconnectAttempts--;
         _reconnectPending = true;
         return;
       }
@@ -271,27 +289,27 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
 
   Future<void> _connectionLost(TerminalFailure failure) async {
     final canReconnect =
-        _reconnectAttempts > 0 ||
-        (state.phase == TerminalPhase.unlocked &&
-            (!_foreground ||
-                (_sinceResume.isRunning &&
-                    _sinceResume.elapsed < _resumeGrace)));
-    if (!canReconnect || _reconnectAttempts == _reconnectDelays.length) {
+        state.phase == TerminalPhase.unlocked || state.reconnectAttempt > 0;
+    if (!canReconnect || state.reconnectAttempt >= maxReconnectAttempts) {
       await disconnect(failure: failure);
       return;
     }
 
-    _sinceResume.stop();
+    final interruptedWrite =
+        state.failure == TerminalFailure.write ||
+        (state.phase == TerminalPhase.unlocked && state.busy);
     _reconnectPending = true;
-    final cleanup = _resetLink(preserveDisplay: true);
+    final cleanup = _resetLink();
     final epoch = _epoch;
     _logReconnect('BLE link lost (${failure.name})');
     emit(
       state.copyWith(
         phase: TerminalPhase.reconnecting,
+        reconnectAttempt: state.reconnectAttempt + 1,
         busy: false,
         invalidPasskey: false,
-        clearFailure: true,
+        failure: interruptedWrite ? TerminalFailure.write : null,
+        clearFailure: !interruptedWrite,
       ),
     );
     final cancelled = await cleanup;
@@ -310,11 +328,11 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
         _reconnectTimer != null) {
       return;
     }
-    _reconnectTimer = Timer(_reconnectDelays[_reconnectAttempts], () {
+    final delay = _reconnectDelays[state.reconnectAttempt - 1];
+    _reconnectTimer = Timer(delay, () {
       _reconnectTimer = null;
       _reconnectPending = false;
-      _reconnectAttempts++;
-      _logReconnect('Starting BLE reconnect attempt $_reconnectAttempts');
+      _logReconnect('Starting BLE reconnect attempt ${state.reconnectAttempt}');
       unawaited(_startConnection(_epoch, state.device!.id));
     });
   }
@@ -408,15 +426,15 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
               unawaited(disconnect(failure: TerminalFailure.security));
             } else if (_parser.invalidPasskey) {
               _deadline?.cancel();
-              if (_reconnectAttempts > 0) {
+              if (state.reconnectAttempt > 0) {
                 _logReconnect(
                   'BLE reconnect stopped: terminal unlock rejected',
                 );
               }
-              _reconnectAttempts = 0;
               emit(
                 state.copyWith(
                   phase: TerminalPhase.locked,
+                  reconnectAttempt: 0,
                   invalidPasskey: true,
                   busy: false,
                 ),
@@ -424,19 +442,17 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
             } else if (_parser.unlocked &&
                 state.phase == TerminalPhase.locked) {
               _deadline?.cancel();
-              if (_reconnectAttempts > 0) {
+              if (state.reconnectAttempt > 0) {
                 _logReconnect('BLE terminal session restored');
-                _reconnectAttempts = 0;
-                _sinceResume.stop();
               }
               emit(
                 state.copyWith(
                   phase: TerminalPhase.unlocked,
+                  reconnectAttempt: 0,
                   transcript: _parser.text,
                   textRuns: _parser.runs,
                   invalidPasskey: false,
                   busy: false,
-                  clearFailure: true,
                 ),
               );
             } else if (state.phase == TerminalPhase.unlocked) {
@@ -476,7 +492,7 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
     }
     final epoch = _epoch;
     _parser.beginUnlock();
-    emit(state.copyWith(busy: true, invalidPasskey: false, clearFailure: true));
+    emit(state.copyWith(busy: true, invalidPasskey: false));
     _deadline = Timer(_unlockTimeout, () {
       if (_current(epoch)) {
         unawaited(disconnect(failure: TerminalFailure.unlockTimeout));
@@ -487,16 +503,11 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
       await _writer.send(ascii.encode('$_terminalPasskey\n'));
     } catch (_) {
       if (_current(epoch)) await disconnect(failure: TerminalFailure.write);
-    } finally {
-      if (_current(epoch) &&
-          (state.phase == TerminalPhase.unlocked || state.invalidPasskey)) {
-        emit(state.copyWith(busy: false));
-      }
     }
   }
 
   Future<void> sendCommand(String command) async {
-    if (state.phase != TerminalPhase.unlocked || state.busy) return;
+    if (_closing || state.phase != TerminalPhase.unlocked || state.busy) return;
     List<int> bytes;
     try {
       bytes = TerminalWriter.commandBytes(command);
@@ -518,7 +529,9 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
       // Firmware echoes commands. Adding a local echo would duplicate output.
       await _writer.send(bytes);
     } catch (_) {
-      if (_current(epoch)) await disconnect(failure: TerminalFailure.write);
+      // Reboot can drop the link before the final write acknowledgement.
+      // Restore only the connection. Never retransmit a command or chunk.
+      if (_current(epoch)) await _connectionLost(TerminalFailure.write);
     } finally {
       if (_current(epoch)) emit(state.copyWith(busy: false));
     }
@@ -531,7 +544,7 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
   }
 
   Future<void> disconnect({TerminalFailure? failure}) async {
-    if (_reconnectPending || _reconnectAttempts > 0) {
+    if (state.reconnectAttempt > 0) {
       _logReconnect(
         failure == null
             ? 'BLE reconnect cancelled'
@@ -541,8 +554,6 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectPending = false;
-    _reconnectAttempts = 0;
-    _sinceResume.stop();
     final cleanup = _resetLink();
     final epoch = _epoch;
     if (!_closing && !isClosed) {
@@ -553,8 +564,8 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
                   ? TerminalPhase.disconnected
                   : TerminalPhase.error,
           failure: failure,
+          reconnectAttempt: 0,
           clearFailure: failure == null,
-          clearDevice: true,
           busy: false,
           invalidPasskey: false,
           history: [],
@@ -572,12 +583,12 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
     }
   }
 
-  Future<bool> _resetLink({bool preserveDisplay = false}) {
+  Future<bool> _resetLink() {
     _epoch++;
     _deadline?.cancel();
     _deadline = null;
     _writer.reset();
-    _parser.reset(preserveDisplay: preserveDisplay);
+    _parser.reset(preserveDisplay: !_closing);
     final subscriptions = [_scan, _notifications, _connection];
     _scan = null;
     _notifications = null;
@@ -611,6 +622,8 @@ class BleTerminalSession extends Cubit<BleTerminalState> {
   @override
   Future<void> close() async {
     _closing = true;
+    // Revoke stale views synchronously, including any previous user's log.
+    if (!isClosed) emit(const BleTerminalState());
     await disconnect();
     return super.close();
   }

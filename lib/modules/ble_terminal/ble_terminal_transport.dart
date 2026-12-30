@@ -55,13 +55,15 @@ abstract class BleTerminalTransport {
 }
 
 class ReactiveBleTerminalTransport implements BleTerminalTransport {
-  ReactiveBleTerminalTransport({FlutterReactiveBle? ble})
-    : _ble = ble ?? FlutterReactiveBle();
+  ReactiveBleTerminalTransport({FlutterReactiveBle? ble}) : _client = ble;
 
   static final service = Uuid.parse('6E400001-B5A3-F393-E0A9-E50E24DCCA9E');
   static final rx = Uuid.parse('6E400002-B5A3-F393-E0A9-E50E24DCCA9E');
   static final tx = Uuid.parse('6E400003-B5A3-F393-E0A9-E50E24DCCA9E');
-  final FlutterReactiveBle _ble;
+  // Creating the plugin starts watching platform Bluetooth state. A dashboard
+  // with a closed terminal must not initialize BLE or trigger an iOS prompt.
+  FlutterReactiveBle? _client;
+  FlutterReactiveBle get _ble => _client ??= FlutterReactiveBle();
   QualifiedCharacteristic? _rx;
   QualifiedCharacteristic? _tx;
   int _payloadSize = 20;
@@ -114,9 +116,14 @@ class ReactiveBleTerminalTransport implements BleTerminalTransport {
   }
 
   @override
-  Stream<TerminalDevice> scan() => _ble
-      .scanForDevices(withServices: [service], scanMode: ScanMode.lowLatency)
-      .map((d) => TerminalDevice(id: d.id, name: d.name, rssi: d.rssi));
+  Stream<TerminalDevice> scan() {
+    // Platform 2.0.0 only puts UART in service *data* (0x21). A native service
+    // list filter would discard its advertisements before Dart sees them.
+    final scan = _TerminalScan();
+    return _ble
+        .scanForDevices(withServices: const [], scanMode: ScanMode.lowLatency)
+        .transform(StreamTransformer.fromHandlers(handleData: scan.add));
+  }
 
   @override
   Stream<bool> connect(String id) {
@@ -204,4 +211,87 @@ class ReactiveBleTerminalTransport implements BleTerminalTransport {
   @override
   Future<void> write(List<int> bytes) =>
       _ble.writeCharacteristicWithResponse(_rx!, value: bytes);
+}
+
+// The OS can report the primary advertisement and scan response together or
+// separately, in either order. Never combine fields across peripherals or scans.
+class _TerminalScan {
+  // Networked products in ThingsboardESP32/platformio.ini (platform 2.0.0).
+  // Nordic UART alone is also advertised by unrelated BLE peripherals.
+  static const _products = {
+    'AMRmini',
+    'AirConditionerControlIR',
+    'AirCurtain',
+    'AirQuality',
+    'BasketModule',
+    'BoilerThermostat',
+    'ChillerMonitoring',
+    'EnergyQuality',
+    'EnergyUPS',
+    'GSMTest',
+    'GeneratorMonitor',
+    'KitchenPlus',
+    'LightButton',
+    'LightOnOff',
+    'MonoCoolWiFi',
+    'PeopleCounter',
+    'SmokeAlarm',
+    'SocketOnOff',
+    'TempHumidityDoorElectric',
+    'TempHumidityDoorRoom',
+    'TendirThermostat',
+    'Thermometer',
+    'WallThermostat',
+  };
+  // Early releases used unpadded hexadecimal MAC bytes and an optional -BLE.
+  static final _legacyRegistration = RegExp(
+    r'^([A-Za-z0-9]+)-(?:[0-9]+-)?[0-9a-fA-F]{6,12}(?:-BLE)?$',
+  );
+
+  final _names = <String, String>{};
+  final _macs = <String, String>{};
+  final _legacyUart = <String>{};
+
+  void add(DiscoveredDevice packet, EventSink<TerminalDevice> results) {
+    final id = packet.id;
+    if (id.isEmpty || packet.connectable == Connectable.unavailable) return;
+
+    final uart = ReactiveBleTerminalTransport.service;
+    final bytes = packet.serviceData[uart];
+    if (bytes != null && bytes.length == 6) {
+      _macs[id] = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    }
+    if (bytes == null && packet.serviceUuids.contains(uart)) {
+      _legacyUart.add(id);
+    }
+
+    final name = packet.name;
+    if (_products.contains(name)) {
+      _names[id] = name;
+    } else if (!_products.contains(_names[id]) && _legacyName(name)) {
+      _names[id] = name;
+    }
+
+    final localName = _names[id];
+    if (localName == null) return;
+    final mac = _macs[id];
+    final String displayName;
+    if (mac != null && _products.contains(localName)) {
+      displayName = '$localName-$mac';
+    } else if (_legacyUart.contains(id)) {
+      displayName = localName;
+    } else {
+      return;
+    }
+    results.add(TerminalDevice(id: id, name: displayName, rssi: packet.rssi));
+  }
+
+  bool _legacyName(String name) {
+    final product = _legacyRegistration.firstMatch(name)?.group(1);
+    if (product == null) return false;
+    // Earlier firmware shortened long products to leave room for "-<MAC>"
+    // in the 31-byte GAP name. The scan response can truncate the MAC too.
+    return _products.contains(product) ||
+        (product.length == 18 && _products.any((p) => p.startsWith(product)));
+  }
 }

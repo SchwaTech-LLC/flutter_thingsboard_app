@@ -1,4 +1,4 @@
-import 'package:go_router/go_router.dart';
+import 'package:thingsboard_app/config/routes/v2/routes_config/app_route.dart';
 import 'package:thingsboard_app/modules/dashboard/domain/entites/dashboard_arguments.dart';
 import 'package:thingsboard_app/modules/dashboard/presentation/view/dashboards_page.dart';
 import 'package:thingsboard_app/modules/dashboard/presentation/view/fullscreen_dashboard_page.dart';
@@ -12,12 +12,12 @@ class DashboardRoutes {
 
 // Dashboard routes
 final dashboardRoutes = [
-  GoRoute(
+  AppRoute(
     path: DashboardRoutes.dashboards,
     builder: (context, state) => const DashboardsPage(),
   ),
 
-  GoRoute(
+  AppRoute(
     path: DashboardRoutes.dashboard,
     builder: (context, state) {
       final args = state.extra! as DashboardArgumentsEntity;
@@ -32,7 +32,7 @@ final dashboardRoutes = [
     },
   ),
 
-  GoRoute(
+  AppRoute(
     path: '${DashboardRoutes.dashboard}/:id',
     builder: (context, state) {
       final id = state.pathParameters['id']!;
@@ -41,7 +41,7 @@ final dashboardRoutes = [
     },
   ),
 
-  GoRoute(
+  AppRoute(
     path: '${DashboardRoutes.fullscreenDashboard}/:id',
     builder: (context, state) {
       final id = state.pathParameters['id']!;

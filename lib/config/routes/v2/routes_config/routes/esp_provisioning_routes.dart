@@ -1,4 +1,4 @@
-import 'package:go_router/go_router.dart';
+import 'package:thingsboard_app/config/routes/v2/routes_config/app_route.dart';
 import 'package:thingsboard_app/modules/device/provisioning/ble/view/eps_ble_provisioning_view.dart';
 import 'package:thingsboard_app/modules/device/provisioning/soft_ap/view/esp_softap_view.dart';
 
@@ -9,7 +9,7 @@ class EspProvisioningRoutes {
 
 // ESP provisioning routes
 final espProvisioningRoutes = [
-  GoRoute(
+  AppRoute(
     path: EspProvisioningRoutes.espBleProvisioning,
     builder: (context, state) {
       final deviceName = state.uri.queryParameters['deviceName'] ?? '';
@@ -26,7 +26,7 @@ final espProvisioningRoutes = [
     },
   ),
   
-  GoRoute(
+  AppRoute(
     path: EspProvisioningRoutes.espSoftApProvisioning,
     builder: (context, state) {
       final deviceName = state.uri.queryParameters['deviceName'] ?? '';

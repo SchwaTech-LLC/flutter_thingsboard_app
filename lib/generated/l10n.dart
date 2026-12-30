@@ -64,6 +64,56 @@ class S {
     );
   }
 
+  /// `Minimize terminal`
+  String get bleMinimize {
+    return Intl.message(
+      'Minimize terminal',
+      name: 'bleMinimize',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Expand terminal`
+  String get bleExpand {
+    return Intl.message(
+      'Expand terminal',
+      name: 'bleExpand',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Dock terminal`
+  String get bleCollapse {
+    return Intl.message(
+      'Dock terminal',
+      name: 'bleCollapse',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Resize terminal`
+  String get bleResize {
+    return Intl.message(
+      'Resize terminal',
+      name: 'bleResize',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Reconnect`
+  String get bleReconnect {
+    return Intl.message('Reconnect', name: 'bleReconnect', desc: '', args: []);
+  }
+
+  /// `Show log`
+  String get bleShowLog {
+    return Intl.message('Show log', name: 'bleShowLog', desc: '', args: []);
+  }
+
   /// `Scan`
   String get bleScanAction {
     return Intl.message('Scan', name: 'bleScanAction', desc: '', args: []);
@@ -384,21 +434,41 @@ class S {
     );
   }
 
-  /// `Complete the phone’s Bluetooth pairing dialog once using the device’s six-digit passkey, including its leading zero. Bonded devices normally skip this dialog. The app automatically unlocks the terminal after securing each connection. Authentication output is hidden; commands remain disabled until the device confirms unlock.`
+  /// `Enter the device’s six-digit passkey, including its leading zero, in your phone’s Bluetooth pairing dialog. Paired devices usually skip this step. The terminal unlocks automatically and hides authentication output. If pairing keeps failing, forget the device in Bluetooth settings, clear its saved pairing as described in its manual, then pair again.`
   String get blePairingGuidance {
     return Intl.message(
-      'Complete the phone’s Bluetooth pairing dialog once using the device’s six-digit passkey, including its leading zero. Bonded devices normally skip this dialog. The app automatically unlocks the terminal after securing each connection. Authentication output is hidden; commands remain disabled until the device confirms unlock.',
+      'Enter the device’s six-digit passkey, including its leading zero, in your phone’s Bluetooth pairing dialog. Paired devices usually skip this step. The terminal unlocks automatically and hides authentication output. If pairing keeps failing, forget the device in Bluetooth settings, clear its saved pairing as described in its manual, then pair again.',
       name: 'blePairingGuidance',
       desc: '',
       args: [],
     );
   }
 
-  /// `Tap Scan to find nearby UART devices. Keep Bluetooth on and your device nearby.`
+  /// `Complete Bluetooth pairing if prompted. On Android, swipe down to check for pairing requests. A second notification may ask for the PIN.`
+  String get blePairingPrompt {
+    return Intl.message(
+      'Complete Bluetooth pairing if prompted. On Android, swipe down to check for pairing requests. A second notification may ask for the PIN.',
+      name: 'blePairingPrompt',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Scan for nearby SchwaTech devices. On newer firmware, the last 12 characters match the Wi-Fi MAC address.`
   String get bleScanGuidance {
     return Intl.message(
-      'Tap Scan to find nearby UART devices. Keep Bluetooth on and your device nearby.',
+      'Scan for nearby SchwaTech devices. On newer firmware, the last 12 characters match the Wi-Fi MAC address.',
       name: 'bleScanGuidance',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Keep the device nearby with Bluetooth on.`
+  String get bleScanningGuidance {
+    return Intl.message(
+      'Keep the device nearby with Bluetooth on.',
+      name: 'bleScanningGuidance',
       desc: '',
       args: [],
     );
@@ -474,10 +544,10 @@ class S {
     );
   }
 
-  /// `Secure pairing failed or timed out. Reconnect and complete the native pairing dialog within 30 seconds. If a saved bond is stale, forget this device in the phone’s Bluetooth settings, clear the device bond using its documented procedure, and pair again.`
+  /// `Pairing failed or timed out. Tap Reconnect and watch for a Bluetooth pairing request.`
   String get bleSecurityError {
     return Intl.message(
-      'Secure pairing failed or timed out. Reconnect and complete the native pairing dialog within 30 seconds. If a saved bond is stale, forget this device in the phone’s Bluetooth settings, clear the device bond using its documented procedure, and pair again.',
+      'Pairing failed or timed out. Tap Reconnect and watch for a Bluetooth pairing request.',
       name: 'bleSecurityError',
       desc: '',
       args: [],
@@ -494,11 +564,21 @@ class S {
     );
   }
 
-  /// `A write failed; the command may be incomplete or may already have executed. The session was disconnected. Reconnect and inspect the device before manually sending another command.`
+  /// `Delivery uncertain. Check the device before resending. No command was replayed.`
   String get bleWriteError {
     return Intl.message(
-      'A write failed; the command may be incomplete or may already have executed. The session was disconnected. Reconnect and inspect the device before manually sending another command.',
+      'Delivery uncertain. Check the device before resending. No command was replayed.',
       name: 'bleWriteError',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `A restart can interrupt confirmation. Check the logs before retrying. Nothing was resent.`
+  String get bleRestartUnconfirmed {
+    return Intl.message(
+      'A restart can interrupt confirmation. Check the logs before retrying. Nothing was resent.',
+      name: 'bleRestartUnconfirmed',
       desc: '',
       args: [],
     );

@@ -2,31 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:thingsboard_app/generated/l10n.dart';
-import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_page.dart';
 import 'package:thingsboard_app/modules/ble_terminal/ble_terminal_session.dart';
 import 'package:thingsboard_app/modules/ble_terminal/saved_terminal_commands.dart';
 
 import 'ble_terminal_test.dart'
-    show FakeTransport, MemoryStorage, device, testTerminalPasskey;
-
-Widget terminalApp(FakeTransport transport, SavedTerminalCommands store) =>
-    MaterialApp(
-      localizationsDelegates: const [
-        S.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      supportedLocales: S.delegate.supportedLocales,
-      home: BleTerminalPage(
-        transport: transport,
-        commandStore: store,
-        terminalPasskey: testTerminalPasskey,
-      ),
-    );
+    show FakeTransport, MemoryStorage, device, terminalApp;
 
 void main() {
   test(

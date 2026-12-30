@@ -19,9 +19,11 @@ To be familiar with common app features try out our ThingsBoard Live mobile appl
 
 ## Local instance setup
 
-The Android/iOS [BLE Terminal](docs/ble-terminal.md) is available from **More**
-after completing login. It includes a full-height transcript and persistent
-command buttons. See its implementation notes and device validation checklist.
+After login, tap the movable [BLE Terminal](docs/ble-terminal.md) bubble on
+Home or another app page. Keep logs open as you navigate, or minimize the panel
+and return to the same session through **More → BLE Terminal**. The command
+picker prioritizes the connected model. After a device restart, the app keeps
+the log and reconnects without resending commands.
 
 Fresh installations default to MonoHub Production (`https://monohub.schwatech.com`). Use the connection settings icon on the login screen to select MonoHub Development (`https://monohub-dev.schwatech.com`) or ThingsBoard Oracle (`https://thingsboard-oracle.schwatech.com`). Log out to change servers. The app clears the session and login form when switching and remembers the selected server. Production and Development have QR app-link configuration. Oracle supports selection from the login screen and would need server-side association files for verified QR app links.
 
@@ -39,12 +41,24 @@ flutter build apk --release --no-tree-shake-icons --dart-define-from-file=config
 ```
 
 Upload `build/app/outputs/flutter-apk/app-release.apk` to App Distribution.
+Uploading alone does not grant access or send notifications. For every tester
+release, distribute the latest upload to **all current Firebase testers**.
+In PowerShell 7, sign in with `gcloud auth login` or pass a short-lived Google
+OAuth token as a SecureString with `-AccessToken`. Run the following once per
+release, replacing 24 with the uploaded build number. Add `-WhatIf` to preview
+the recipient count without sending.
+
+```powershell
+.\tool\distribute-android.ps1 -BuildNumber 24
+```
+
 Testers accept the invitation, install the first tester build, then tap
 **Check for updates** on Login or **More** to enable updates with their invited
 Google account. Signed-in testers also get a check when the app opens.
 Firebase downloads the APK and Android asks the tester to confirm installation.
-Each new release needs a higher build number and the same application ID and
-signing certificate as the installed app. For a live test, distribute two
+For each new release, increment the build number after `+` in `pubspec.yaml`
+or pass `--build-number` with a number above the last distributed build.
+Keep the same application ID and signing certificate. For a live test, distribute two
 successive builds to the same tester and update from the first to the second.
 
 Use the tester build flag for APKs distributed through Firebase. Standard
